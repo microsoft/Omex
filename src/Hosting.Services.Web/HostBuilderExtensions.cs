@@ -39,6 +39,7 @@ namespace Microsoft.Extensions.Hosting
 		/// <param name="kestrelOptions">Action to configure Kestrel additional, for example witch to https</param>
 		/// <param name="serviceBuilder">Action to configure SF stateless service additional, for example to add more listeners or actions</param>
 		/// <typeparam name="TStartup">The type containing the startup methods for the web listener</typeparam>
+		/// <remarks>Response completion behavior can be configured with <see cref="RequestCompletionOptions"/>.</remarks>
 		public static IHost BuildStatelessWebService<TStartup>(
 			this IHostBuilder hostBuilder,
 			string serviceName,
@@ -64,6 +65,7 @@ namespace Microsoft.Extensions.Hosting
 		/// <param name="kestrelOptions">Action to configure Kestrel additional, for example witch to https</param>
 		/// <param name="serviceBuilder">Action to configure SF stateless service additional, for example to add more listeners or actions</param>
 		/// <typeparam name="TStartup">The type containing the startup methods for the web listener</typeparam>
+		/// <remarks>Response completion behavior can be configured with <see cref="RequestCompletionOptions"/>.</remarks>
 		public static IHost BuildStatelessWebService<TStartup>(
 			this IHostBuilder hostBuilder,
 			string serviceName,
@@ -88,7 +90,9 @@ namespace Microsoft.Extensions.Hosting
 					collection
 						.AddHttpContextAccessor()
 						.AddOmexMiddleware()
-						.AddSingleton<IStartupFilter>(new OmexServiceFabricSetupFilter(integrationOptions));
+						.AddSingleton<IStartupFilter>(new OmexServiceFabricSetupFilter(integrationOptions))
+						.AddOptions<RequestCompletionOptions>()
+						.BindConfiguration(RequestCompletionOptions.ConfigurationSection);
 				})
 				.ConfigureWebHost(webBuilder =>
 				{

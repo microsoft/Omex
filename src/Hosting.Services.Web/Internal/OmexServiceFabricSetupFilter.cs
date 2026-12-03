@@ -4,6 +4,8 @@
 using System;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Microsoft.ServiceFabric.Services.Communication.AspNetCore;
 
 namespace Microsoft.Omex.Extensions.Hosting.Services.Web
@@ -18,6 +20,13 @@ namespace Microsoft.Omex.Extensions.Hosting.Services.Web
 		{
 			return app =>
 			{
+				RequestCompletionOptions? requestCompletionOptions = app.ApplicationServices.GetService<IOptions<RequestCompletionOptions>>()?.Value;
+				if (requestCompletionOptions?.YieldBeforeResponseFinalization == true)
+				{
+					// Registered first so it wraps everything else in the request pipeline
+					app.Use(RequestCompletionBoundary.Create);
+				}
+
 				if (m_options.HasFlag(ServiceFabricIntegrationOptions.UseReverseProxyIntegration))
 				{
 					app.UseServiceFabricReverseProxyIntegrationMiddleware();
