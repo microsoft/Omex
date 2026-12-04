@@ -6,8 +6,10 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Hosting.Services.Web.UnitTests;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Omex.Extensions.Abstractions.UnitTests;
@@ -60,6 +62,39 @@ namespace Microsoft.Omex.Extensions.Hosting.Services.Web.UnitTests.Internal
 			// Starting binds real sockets and can intermittently fail in CI with:
 			// "An attempt was made to access a socket in a way forbidden by its access permissions".
 			// This test's purpose is verifying listener registration, not OS networking behavior.
+		}
+
+		[TestMethod]
+		[DoNotParallelize] // Modifies static state in SfConfigurationProviderHelper
+		[DataRow(null, true)]
+		[DataRow("false", true)]
+		[DataRow("true", false)]
+		public async Task BuildStatelessWebService_RequestCompletionSetting_ControlsInlineFinalization(string? settingValue, bool expectedInlineFinalization)
+		{
+			const string endpointName = "requestCompletionListener";
+			SfConfigurationProviderHelper.SetPublishAddress();
+			SfConfigurationProviderHelper.SetPortVariable(endpointName, new Random().Next(49152, 65535));
+
+			Dictionary<string, string?> settings = [];
+			if (settingValue != null)
+			{
+				settings[$"{RequestCompletionOptions.ConfigurationSection}:{nameof(RequestCompletionOptions.YieldBeforeResponseFinalization)}"] = settingValue;
+			}
+
+			using IHost host = new HostBuilder()
+				.ConfigureAppConfiguration(builder => builder.AddInMemoryCollection(settings))
+				.BuildStatelessWebService<MockStartup>(
+					"someService3",
+					new WebEndpointInfo(endpointName, settingForCertificateCommonName: null));
+
+			IStartupFilter filter = host.Services.GetServices<IStartupFilter>().OfType<OmexServiceFabricSetupFilter>().Single();
+
+			SimulatedServer.Result result = await SimulatedServer.ProcessRequestAsync(
+				application => SimulatedServer.BuildPipeline(filter, host.Services, application),
+				tcs => tcs.SetResult());
+
+			Assert.AreEqual(expectedInlineFinalization, result.FinalizationRanInline);
+			Assert.IsTrue(result.PipelineTask.IsCompletedSuccessfully);
 		}
 	}
 }
