@@ -4,25 +4,40 @@ on:
   schedule:
     - cron: "0 6 * * 1"
   workflow_dispatch:
-permissions:
-  contents: write
-  pull-requests: write
+permissions: {}
 
 jobs:
   run-script-and-pr:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
+    environment: github-app-main
     permissions:
-      contents: write
-      pull-requests: write
+      contents: read
+      id-token: write
     steps:
+      - name: Checkout – Action
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/actions
+
+      - name: App Token – Mint
+        id: app-token
+        uses: ./.github/actions/mint-github-app-token
+        with:
+          azure-client-id: ${{ vars.AZURE_CLIENT_ID }}
+          azure-tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          azure-subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          permissions: '{"contents":"write","issues":"write","pull_requests":"write"}'
+
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
+          token: ${{ steps.app-token.outputs.token }}
 
       - name: Install .NET 10 SDK
-        uses: actions/setup-dotnet@v5
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
 
@@ -44,14 +59,15 @@ jobs:
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          git checkout -b $branch
-          git add -A
-
-          if (git diff --cached --quiet) {
+          $ChangedFilesCount = $(git status --porcelain | Measure-Object | Select-Object -expand Count)
+          if ($ChangedFilesCount -eq 0) {
             Write-Host "No changes detected; skipping commit and PR creation."
             "has-changes=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
             exit 0
           }
+
+          git checkout -b $branch
+          git add -A
 
           git commit -m "chore(automation): update NuGet packages and .NET SDK versions"
           if ($LASTEXITCODE -ne 0) {
@@ -69,7 +85,7 @@ jobs:
       - name: Open PR with gh
         if: steps.commit.outputs.has-changes == 'true' && steps.commit.outcome == 'success'
         env:
-          GH_TOKEN: ${{ secrets.CREATE_PACKAGEUPDATE }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
         shell: pwsh
         run: |
           git fetch --no-tags --depth=2 origin main
