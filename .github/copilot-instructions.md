@@ -111,8 +111,13 @@ logger.LogInformation(eventId, "Message");
 - All projects use `Microsoft.Omex.Extensions.*` naming convention
 - Source in `src/`, tests in `tests/` with matching directory structure
 - Central package management via `Directory.Packages.props` with version conditions
-- Multi-targeting: .NET 10.0 + netstandard2.0 for broad compatibility
+- Multi-targeting: .NET 11.0 and .NET 10.0, plus netstandard2.0 for the Abstractions package
 - Strong naming with `OmexOpenSource.snk`
+
+For major .NET upgrades, follow the checklist in `README.md`. Choose the supported
+fallback explicitly, update SDK/package groups and CI together, and keep runtime
+optimizations separate. The .NET 12 upgrade must switch SDK-update defaults from
+STS to LTS. Coordinate OmexShared consumption with the OmexSDK in OmexTools.
 
 ### Build Configuration
 

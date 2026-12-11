@@ -24,13 +24,42 @@ Please contribute to this repository via [pull requests](https://github.com/Micr
 
 To build the solution you will need
 
-* .NET Core 3.0 SDK or newer
-* Visual Studio 2019 (16.3) or newer
+* The .NET 11 SDK specified in `global.json` or a newer compatible SDK
+* The .NET 10 and .NET 11 runtimes to run the unit tests for both supported targets
 
-Building in Visual Studio is straightforward. If you use .NET Core CLI then invoke
+Libraries and unit tests target .NET 11 and .NET 10, with .NET 11 listed first as
+the default. The Abstractions package also retains its .NET Standard 2.0 target.
+.NET 11 and .NET Standard assets use the .NET 11 package versions; .NET 10 assets
+retain the .NET 10 package versions. .NET 9 is no longer supported.
+
+Use an IDE that supports the SDK in `global.json`, or build with the .NET CLI:
 
     dotnet restore
     dotnet build
+
+### Upgrading to a new .NET major version
+
+Keep build/package upgrades separate from runtime optimizations. For the next
+upgrade to .NET 12:
+
+* Update `global.json` to a published .NET 12 SDK and set
+  `LatestSupportedDotNetVersion` in `Directory.Build.props` to `net12.0`.
+* Choose the still-supported fallback explicitly in
+  `OldestSupportedDotNetVersion`; do not automatically replace it with the
+  immediately preceding major. Preserve the Abstractions .NET Standard target.
+* Update the latest group in `Directory.Packages.props` to published .NET 12
+  package versions and keep the previous group aligned with the chosen fallback.
+  Remove unsupported package groups and retain `PreserveMajor="true"`.
+* Switch the default channel in `.github/scripts/Update-DotNetSdkVersions.ps1`
+  from `STS` to `LTS` for .NET 12, including the helper default and parameter
+  documentation. Check explicit channel overrides in package-update automation.
+* Review CI SDK/runtime installation and build/test matrices for the new target
+  and fallback. Update this guide and `.github/copilot-instructions.md`.
+* Build and test both supported targets, pack the libraries, and inspect package
+  framework assets and dependency groups, including .NET Standard.
+* Coordinate downstream consumption in `dpg/OmexShared` with the OmexSDK owned
+  by `dpg/OmexTools`. Verify any required SDK/package publication and versions
+  before updating consumers; the SDK does not live in OmexShared.
 
 ## Contributing
 
