@@ -114,6 +114,11 @@ logger.LogInformation(eventId, "Message");
 - Multi-targeting: .NET 11.0 and .NET 10.0, plus netstandard2.0 for the Abstractions package
 - Strong naming with `OmexOpenSource.snk`
 
+For major .NET upgrades, follow the checklist in `README.md`. Choose the supported
+fallback explicitly, update SDK/package groups and CI together, and keep runtime
+optimizations separate. The .NET 12 upgrade must switch SDK-update defaults from
+STS to LTS. Coordinate OmexShared consumption with the OmexSDK in OmexTools.
+
 ### Build Configuration
 
 Critical settings in `Directory.Build.props`:

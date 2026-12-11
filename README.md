@@ -37,6 +37,30 @@ Use an IDE that supports the SDK in `global.json`, or build with the .NET CLI:
     dotnet restore
     dotnet build
 
+### Upgrading to a new .NET major version
+
+Keep build/package upgrades separate from runtime optimizations. For the next
+upgrade to .NET 12:
+
+* Update `global.json` to a published .NET 12 SDK and set
+  `LatestSupportedDotNetVersion` in `Directory.Build.props` to `net12.0`.
+* Choose the still-supported fallback explicitly in
+  `OldestSupportedDotNetVersion`; do not automatically replace it with the
+  immediately preceding major. Preserve the Abstractions .NET Standard target.
+* Update the latest group in `Directory.Packages.props` to published .NET 12
+  package versions and keep the previous group aligned with the chosen fallback.
+  Remove unsupported package groups and retain `PreserveMajor="true"`.
+* Switch the default channel in `.github/scripts/Update-DotNetSdkVersions.ps1`
+  from `STS` to `LTS` for .NET 12, including the helper default and parameter
+  documentation. Check explicit channel overrides in package-update automation.
+* Review CI SDK/runtime installation and build/test matrices for the new target
+  and fallback. Update this guide and `.github/copilot-instructions.md`.
+* Build and test both supported targets, pack the libraries, and inspect package
+  framework assets and dependency groups, including .NET Standard.
+* Coordinate downstream consumption in `dpg/OmexShared` with the OmexSDK owned
+  by `dpg/OmexTools`. Verify any required SDK/package publication and versions
+  before updating consumers; the SDK does not live in OmexShared.
+
 ## Contributing
 
 This project welcomes contributions and suggestions.  Most contributions require you to agree to a
