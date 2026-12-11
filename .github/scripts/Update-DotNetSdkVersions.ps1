@@ -11,8 +11,8 @@
     Default: "global.json"
 
 .PARAMETER SdkChannel
-    The .NET SDK release channel to track. Options: STS, LTS, 8.0, 9.0, etc.
-    Default: "LTS"
+    The .NET SDK release channel to track. Options: STS, LTS, 10.0, 11.0, etc.
+    Default: "11.0"
 
 .PARAMETER SourcesDirectory
     The root source directory containing the global.json file.
@@ -44,7 +44,7 @@ param(
     [string]$GlobalJsonPath = "global.json",
 
     [Parameter(Mandatory = $false)]
-    [string]$SdkChannel = "LTS",
+    [string]$SdkChannel = "11.0",
 
     [Parameter(Mandatory = $false)]
     [string]$SourcesDirectory = $(
@@ -197,7 +197,7 @@ function Test-PreReleaseVersion {
 }
 
 function Get-LatestSdkVersion {
-    param ([string]$Channel = "LTS")
+    param ([string]$Channel = "11.0")
     
     $sdkRedirectUrl = "https://aka.ms/dotnet/$Channel/dotnet-sdk-win-x64.zip"
     

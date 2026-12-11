@@ -24,10 +24,15 @@ Please contribute to this repository via [pull requests](https://github.com/Micr
 
 To build the solution you will need
 
-* .NET Core 3.0 SDK or newer
-* Visual Studio 2019 (16.3) or newer
+* The .NET 11 SDK specified in `global.json` or a newer compatible SDK
+* The .NET 10 and .NET 11 runtimes to run the unit tests for both supported targets
 
-Building in Visual Studio is straightforward. If you use .NET Core CLI then invoke
+Libraries and unit tests target .NET 11 and .NET 10, with .NET 11 listed first as
+the default. The Abstractions package also retains its .NET Standard 2.0 target.
+.NET 11 and .NET Standard assets use the .NET 11 package versions; .NET 10 assets
+retain the .NET 10 package versions. .NET 9 is no longer supported.
+
+Use an IDE that supports the SDK in `global.json`, or build with the .NET CLI:
 
     dotnet restore
     dotnet build
