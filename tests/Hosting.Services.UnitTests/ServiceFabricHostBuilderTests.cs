@@ -14,7 +14,6 @@ using Microsoft.Omex.Extensions.Abstractions.Accessors;
 using Microsoft.ServiceFabric.Data;
 using Microsoft.ServiceFabric.Services.Communication.Runtime;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using Moq;
 using ServiceFabric.Mocks;
 
 namespace Microsoft.Omex.Extensions.Hosting.Services.UnitTests
@@ -53,7 +52,7 @@ namespace Microsoft.Omex.Extensions.Hosting.Services.UnitTests
 		[TestMethod]
 		public void AddServiceAction_UsingObject_RegisterInstance()
 		{
-			IServiceAction<IServiceFabricService<ServiceContext>> serviceAction = new Mock<IServiceAction<IServiceFabricService<ServiceContext>>>().Object;
+			IServiceAction<IServiceFabricService<ServiceContext>> serviceAction = new TestServiceAction<IServiceFabricService<ServiceContext>>();
 
 			HostBuilder hostBuilder = new();
 			new ServiceFabricHostBuilder<IServiceFabricService<ServiceContext>, ServiceContext>(hostBuilder).AddServiceAction(p => serviceAction);
@@ -82,8 +81,7 @@ namespace Microsoft.Omex.Extensions.Hosting.Services.UnitTests
 				.Build()
 				.Services.GetRequiredService<IServiceAction<IServiceFabricService<ServiceContext>>>();
 
-			IServiceFabricService<ServiceContext> mockService = new Mock<IServiceFabricService<ServiceContext>>().Object;
-			await resolvedAction.RunAsync(mockService, CancellationToken.None).ConfigureAwait(false);
+			await resolvedAction.RunAsync(new TestService(), CancellationToken.None).ConfigureAwait(false);
 
 			Assert.IsTrue(actionCalled);
 		}
@@ -119,7 +117,7 @@ namespace Microsoft.Omex.Extensions.Hosting.Services.UnitTests
 		[TestMethod]
 		public void AddServiceListener_UsingObject_RegisterInstance()
 		{
-			IListenerBuilder<IServiceFabricService<ServiceContext>> listenerBuilder = new Mock<IListenerBuilder<IServiceFabricService<ServiceContext>>>().Object;
+			IListenerBuilder<IServiceFabricService<ServiceContext>> listenerBuilder = new TestListenerBuilder<IServiceFabricService<ServiceContext>>();
 
 			HostBuilder hostBuilder = new();
 			new ServiceFabricHostBuilder<IServiceFabricService<ServiceContext>, ServiceContext>(hostBuilder)
@@ -129,13 +127,13 @@ namespace Microsoft.Omex.Extensions.Hosting.Services.UnitTests
 				.Build()
 				.Services.GetRequiredService<IListenerBuilder<IServiceFabricService<ServiceContext>>>();
 
-			ReferenceEquals(listenerBuilder, resolvedAction);
+			Assert.AreSame(listenerBuilder, resolvedAction);
 		}
 
 		[TestMethod]
 		public void AddServiceListener_UsingFunc_RegisterInstance()
 		{
-			ICommunicationListener listener = new Mock<ICommunicationListener>().Object;
+			ICommunicationListener listener = new TestCommunicationListener();
 			ICommunicationListener listenerBuilder(IServiceProvider provider, object context) => listener;
 
 			HostBuilder hostBuilder = new();
@@ -146,10 +144,9 @@ namespace Microsoft.Omex.Extensions.Hosting.Services.UnitTests
 				.Build()
 				.Services.GetRequiredService<IListenerBuilder<IServiceFabricService<ServiceContext>>>();
 
-			IServiceFabricService<ServiceContext> mockService = new Mock<IServiceFabricService<ServiceContext>>().Object;
-			ICommunicationListener resultedListener = resolvedBuilder.Build(mockService);
+			ICommunicationListener resultedListener = resolvedBuilder.Build(new TestService());
 
-			ReferenceEquals(listener, resultedListener);
+			Assert.AreSame(listener, resultedListener);
 		}
 
 		[TestMethod]
@@ -204,12 +201,26 @@ namespace Microsoft.Omex.Extensions.Hosting.Services.UnitTests
 
 		private class TestTypeToResolve { }
 
+		private sealed class TestService : IServiceFabricService<ServiceContext>
+		{
+			public ServiceContext Context => MockStatelessServiceContextFactory.Default;
+		}
+
+		private sealed class TestCommunicationListener : ICommunicationListener
+		{
+			public void Abort() => throw new NotSupportedException();
+
+			public Task CloseAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
+
+			public Task<string> OpenAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
+		}
+
 		private class TestListenerBuilder<TService> : IListenerBuilder<TService>
 			where TService : IServiceFabricService<ServiceContext>
 		{
 			public string Name => "TestName";
 
-			public ICommunicationListener Build(TService service) => new Mock<ICommunicationListener>().Object;
+			public ICommunicationListener Build(TService service) => new TestCommunicationListener();
 		}
 
 		private class TestServiceAction<TService> : IServiceAction<TService>

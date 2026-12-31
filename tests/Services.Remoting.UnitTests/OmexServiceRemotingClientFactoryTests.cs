@@ -5,7 +5,6 @@ using System;
 using System.Collections.Generic;
 using System.Fabric;
 using System.IO;
-using System.Linq.Expressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Omex.Extensions.Services.Remoting.Client;
@@ -14,7 +13,6 @@ using Microsoft.ServiceFabric.Services.Communication.Client;
 using Microsoft.ServiceFabric.Services.Remoting.V2;
 using Microsoft.ServiceFabric.Services.Remoting.V2.Client;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using Moq;
 using ServiceFabric.Mocks;
 
 namespace Services.Remoting
@@ -25,40 +23,29 @@ namespace Services.Remoting
 		[TestMethod]
 		public void GetRemotingMessageBodyFactory_PropagatesCalls()
 		{
-			IServiceRemotingMessageBodyFactory expectedResult = new Mock<IServiceRemotingMessageBodyFactory>().Object;
-			Mock<IServiceRemotingClientFactory> factoryMock = new();
-			factoryMock.Setup(f => f.GetRemotingMessageBodyFactory()).Returns(expectedResult);
-			OmexServiceRemotingClientFactory wrapper = new(factoryMock.Object);
+			IServiceRemotingMessageBodyFactory expectedResult = new ServiceRemotingDataContractSerializationProvider().CreateMessageBodyFactory();
+			RecordingClientFactory factory = new() { BodyFactory = expectedResult };
+			OmexServiceRemotingClientFactory wrapper = new(factory);
 
 			IServiceRemotingMessageBodyFactory actualResult = wrapper.GetRemotingMessageBodyFactory();
-			factoryMock.Verify(f => f.GetRemotingMessageBodyFactory());
 
-			Assert.AreEqual(expectedResult, actualResult);
+			Assert.AreEqual(1, factory.GetBodyFactoryCalls);
+			Assert.AreSame(expectedResult, actualResult);
 		}
 
 		[TestMethod]
 		public async Task GetClientAsync_UsingUri_WrapsClient()
 		{
 			Uri serviceUri = new("https://localhost");
-			ServicePartitionKey partitionKey = new();
+			ServicePartitionKey partitionKey = new("test-partition");
 			TargetReplicaSelector targetReplicaSelector = TargetReplicaSelector.PrimaryReplica;
 			string listenerName = nameof(GetClientAsync_UsingUri_WrapsClient);
 			OperationRetrySettings retrySettings = new();
-			CancellationToken cancellationToken = CancellationToken.None;
-
-			Expression<Func<IServiceRemotingClientFactory, Task<IServiceRemotingClient>>> expression = f =>
-				f.GetClientAsync(
-					serviceUri,
-					partitionKey,
-					targetReplicaSelector,
-					listenerName,
-					retrySettings,
-					cancellationToken);
-
-			IServiceRemotingClient expectedResult = new Mock<IServiceRemotingClient>().Object;
-			Mock<IServiceRemotingClientFactory> factoryMock = new();
-			factoryMock.Setup(expression).Returns(Task.FromResult(expectedResult));
-			OmexServiceRemotingClientFactory wrapper = new(factoryMock.Object);
+			using CancellationTokenSource cancellation = new();
+			CancellationToken cancellationToken = cancellation.Token;
+			IServiceRemotingClient expectedResult = new RecordingRemotingClient();
+			RecordingClientFactory factory = new() { ClientByUri = expectedResult };
+			OmexServiceRemotingClientFactory wrapper = new(factory);
 
 			IServiceRemotingClient actualResult = await wrapper.GetClientAsync(
 				serviceUri,
@@ -68,10 +55,10 @@ namespace Services.Remoting
 				retrySettings,
 				cancellationToken).ConfigureAwait(false);
 
-			factoryMock.Verify(expression, Times.Once);
-
+			Assert.HasCount(1, factory.GetClientByUriCalls);
+			Assert.AreEqual((serviceUri, partitionKey, targetReplicaSelector, listenerName, retrySettings, cancellationToken), factory.GetClientByUriCalls[0]);
 			Assert.IsInstanceOfType(actualResult, typeof(ServiceRemotingClientWrapper));
-			Assert.AreEqual(expectedResult, OmexServiceRemotingClientFactory.Unwrap(actualResult));
+			Assert.AreSame(expectedResult, OmexServiceRemotingClientFactory.Unwrap(actualResult));
 		}
 
 		[TestMethod]
@@ -83,20 +70,11 @@ namespace Services.Remoting
 			TargetReplicaSelector targetReplicaSelector = TargetReplicaSelector.PrimaryReplica;
 			string listenerName = nameof(GetClientAsync_UsingPreviousRsp_WrapsClient);
 			OperationRetrySettings retrySettings = new();
-			CancellationToken cancellationToken = CancellationToken.None;
-
-			Expression<Func<IServiceRemotingClientFactory, Task<IServiceRemotingClient>>> expression = f =>
-				f.GetClientAsync(
-					previousRsp,
-					targetReplicaSelector,
-					listenerName,
-					retrySettings,
-					cancellationToken);
-
-			IServiceRemotingClient expectedResult = new Mock<IServiceRemotingClient>().Object;
-			Mock<IServiceRemotingClientFactory> factoryMock = new();
-			factoryMock.Setup(expression).Returns(Task.FromResult(expectedResult));
-			OmexServiceRemotingClientFactory wrapper = new(factoryMock.Object);
+			using CancellationTokenSource cancellation = new();
+			CancellationToken cancellationToken = cancellation.Token;
+			IServiceRemotingClient expectedResult = new RecordingRemotingClient();
+			RecordingClientFactory factory = new() { ClientByPartition = expectedResult };
+			OmexServiceRemotingClientFactory wrapper = new(factory);
 
 			IServiceRemotingClient actualResult = await wrapper.GetClientAsync(
 				previousRsp,
@@ -105,31 +83,23 @@ namespace Services.Remoting
 				retrySettings,
 				cancellationToken).ConfigureAwait(false);
 
-			factoryMock.Verify(expression, Times.Once);
-
+			Assert.HasCount(1, factory.GetClientByPartitionCalls);
+			Assert.AreEqual((previousRsp, targetReplicaSelector, listenerName, retrySettings, cancellationToken), factory.GetClientByPartitionCalls[0]);
 			Assert.IsInstanceOfType(actualResult, typeof(ServiceRemotingClientWrapper));
-			Assert.AreEqual(expectedResult, OmexServiceRemotingClientFactory.Unwrap(actualResult));
+			Assert.AreSame(expectedResult, OmexServiceRemotingClientFactory.Unwrap(actualResult));
 		}
 
 		[TestMethod]
 		public async Task ReportOperationExceptionAsync_PropagatesCalls()
 		{
-			IServiceRemotingClient client = new Mock<IServiceRemotingClient>().Object;
+			IServiceRemotingClient client = new RecordingRemotingClient();
 			ExceptionInformation exceptionInformation = new(new FileNotFoundException());
 			OperationRetrySettings retrySettings = new();
-			CancellationToken cancellationToken = CancellationToken.None;
-
-			Expression<Func<IServiceRemotingClientFactory, Task<OperationRetryControl>>> expression = f =>
-				f.ReportOperationExceptionAsync(
-					client,
-					exceptionInformation,
-					retrySettings,
-					cancellationToken);
-
+			using CancellationTokenSource cancellation = new();
+			CancellationToken cancellationToken = cancellation.Token;
 			OperationRetryControl expectedResult = new();
-			Mock<IServiceRemotingClientFactory> factoryMock = new();
-			factoryMock.Setup(expression).Returns(Task.FromResult(expectedResult));
-			OmexServiceRemotingClientFactory wrapper = new(factoryMock.Object);
+			RecordingClientFactory factory = new() { RetryControl = expectedResult };
+			OmexServiceRemotingClientFactory wrapper = new(factory);
 
 			OperationRetryControl actualResult = await wrapper.ReportOperationExceptionAsync(
 				client,
@@ -137,9 +107,79 @@ namespace Services.Remoting
 				retrySettings,
 				cancellationToken).ConfigureAwait(false);
 
-			factoryMock.Verify(expression, Times.Once);
-
+			Assert.HasCount(1, factory.ReportExceptionCalls);
+			Assert.AreEqual((client, exceptionInformation, retrySettings, cancellationToken), factory.ReportExceptionCalls[0]);
 			Assert.AreEqual(expectedResult, actualResult);
+		}
+
+		private sealed class RecordingClientFactory : IServiceRemotingClientFactory
+		{
+			public event EventHandler<CommunicationClientEventArgs<IServiceRemotingClient>>? ClientConnected
+			{
+				add { }
+				remove { }
+			}
+
+			public event EventHandler<CommunicationClientEventArgs<IServiceRemotingClient>>? ClientDisconnected
+			{
+				add { }
+				remove { }
+			}
+
+			public IServiceRemotingMessageBodyFactory? BodyFactory { get; init; }
+
+			public IServiceRemotingClient? ClientByUri { get; init; }
+
+			public IServiceRemotingClient? ClientByPartition { get; init; }
+
+			public OperationRetryControl? RetryControl { get; init; }
+
+			public int GetBodyFactoryCalls { get; private set; }
+
+			public List<(Uri, ServicePartitionKey, TargetReplicaSelector, string, OperationRetrySettings, CancellationToken)> GetClientByUriCalls { get; } = [];
+
+			public List<(ResolvedServicePartition, TargetReplicaSelector, string, OperationRetrySettings, CancellationToken)> GetClientByPartitionCalls { get; } = [];
+
+			public List<(IServiceRemotingClient, ExceptionInformation, OperationRetrySettings, CancellationToken)> ReportExceptionCalls { get; } = [];
+
+			public IServiceRemotingMessageBodyFactory GetRemotingMessageBodyFactory()
+			{
+				GetBodyFactoryCalls++;
+				return BodyFactory ?? throw new NotSupportedException();
+			}
+
+			public Task<IServiceRemotingClient> GetClientAsync(
+				Uri serviceUri,
+				ServicePartitionKey partitionKey,
+				TargetReplicaSelector targetReplicaSelector,
+				string listenerName,
+				OperationRetrySettings retrySettings,
+				CancellationToken cancellationToken)
+			{
+				GetClientByUriCalls.Add((serviceUri, partitionKey, targetReplicaSelector, listenerName, retrySettings, cancellationToken));
+				return Task.FromResult(ClientByUri ?? throw new NotSupportedException());
+			}
+
+			public Task<IServiceRemotingClient> GetClientAsync(
+				ResolvedServicePartition previousRsp,
+				TargetReplicaSelector targetReplicaSelector,
+				string listenerName,
+				OperationRetrySettings retrySettings,
+				CancellationToken cancellationToken)
+			{
+				GetClientByPartitionCalls.Add((previousRsp, targetReplicaSelector, listenerName, retrySettings, cancellationToken));
+				return Task.FromResult(ClientByPartition ?? throw new NotSupportedException());
+			}
+
+			public Task<OperationRetryControl> ReportOperationExceptionAsync(
+				IServiceRemotingClient client,
+				ExceptionInformation exceptionInformation,
+				OperationRetrySettings retrySettings,
+				CancellationToken cancellationToken)
+			{
+				ReportExceptionCalls.Add((client, exceptionInformation, retrySettings, cancellationToken));
+				return Task.FromResult(RetryControl ?? throw new NotSupportedException());
+			}
 		}
 	}
 }

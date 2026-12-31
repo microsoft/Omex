@@ -6,13 +6,13 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using System.Linq;
+using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using Microsoft.Omex.Extensions.Abstractions.Activities;
 using Microsoft.Omex.Extensions.Abstractions.Activities.Processing;
 using Microsoft.Omex.Extensions.Abstractions.ExecutionContext;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using Moq;
 
 namespace Microsoft.Omex.Extensions.Activities.UnitTests.Internal
 {
@@ -286,28 +286,15 @@ namespace Microsoft.Omex.Extensions.Activities.UnitTests.Internal
 			Activity.DefaultIdFormat = ActivityIdFormat.W3C;
 			Activity.ForceDefaultIdFormat = true;
 
-			Mock<IExecutionContext> contextMock = new();
-			contextMock.Setup(e => e.RegionName).Returns("MiddleEarthRegion");
-			contextMock.Setup(e => e.Cluster).Returns("TestCluster");
-			contextMock.Setup(e => e.ApplicationName).Returns("TestApplication");
-			contextMock.Setup(e => e.ServiceName).Returns("TestService");
-			contextMock.Setup(e => e.BuildVersion).Returns("21.1.10514.10818");
-			contextMock.Setup(e => e.NodeName).Returns("TestNode");
-			contextMock.Setup(e => e.MachineId).Returns("TestMachineId");
-			contextMock.Setup(e => e.DeploymentSlice).Returns("002");
-			contextMock.Setup(e => e.IsCanary).Returns(true);
-			contextMock.Setup(e => e.IsPrivateDeployment).Returns(false);
-			IExecutionContext context = contextMock.Object;
+			return (new ActivityTestExecutionContext(), new TestHostEnvironment(), Options.Create(options ?? new ActivityOption()));
+		}
 
-			Mock<IHostEnvironment> environmentMock = new();
-			environmentMock.Setup(e => e.EnvironmentName).Returns("TestEnv");
-			IHostEnvironment environment = environmentMock.Object;
-
-			Mock<IOptions<ActivityOption>> optionsMock = new();
-			optionsMock.Setup(mock => mock.Value).Returns(options ?? new ActivityOption());
-			IOptions<ActivityOption> activityOptions = optionsMock.Object;
-
-			return (context, environment, activityOptions);
+		private sealed class TestHostEnvironment : IHostEnvironment
+		{
+			public string EnvironmentName { get; set; } = "TestEnv";
+			public string ApplicationName { get; set; } = string.Empty;
+			public string ContentRootPath { get; set; } = string.Empty;
+			public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
 		}
 
 		private static readonly string s_environmentTagName = "Environment";

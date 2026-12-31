@@ -1,14 +1,15 @@
 ﻿// Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT license.
 
+using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Options;
 using Microsoft.Omex.Extensions.Abstractions.Activities.Processing;
 using Microsoft.Omex.Extensions.Testing.Helpers;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using Moq;
 
 namespace Microsoft.Omex.Extensions.Activities.UnitTests
 {
@@ -18,10 +19,9 @@ namespace Microsoft.Omex.Extensions.Activities.UnitTests
 		[TestMethod]
 		public async Task ActivityListeners_ControlsActivityCreation()
 		{
-			Mock<IActivityStartObserver> mockStartObserver = new();
-			Mock<IActivityStopObserver> mockStopObserver = new();
+			RecordingObserver observer = new();
 
-			IOptionsMonitor<OmexActivityListenerOptions>? optionsMonitor = DefaultActivityListenerConfiguratorTests.CreateOptionsMonitor();
+			using OptionsMonitor<OmexActivityListenerOptions> optionsMonitor = DefaultActivityListenerConfiguratorTests.CreateOptionsMonitor();
 			OmexActivityListenerOptions options = optionsMonitor.CurrentValue;
 
 			options.ShouldListenTo = true;
@@ -29,8 +29,8 @@ namespace Microsoft.Omex.Extensions.Activities.UnitTests
 			options.SampleUsingParentId = ActivitySamplingResult.AllDataAndRecorded;
 
 			ActivityListenerInitializerService service = new(
-				[mockStartObserver.Object],
-				[mockStopObserver.Object],
+				[observer],
+				[observer],
 				new DefaultActivityListenerConfigurator(optionsMonitor));
 
 			ActivitySource source = new(nameof(ActivityListeners_ControlsActivityCreation));
@@ -39,7 +39,7 @@ namespace Microsoft.Omex.Extensions.Activities.UnitTests
 
 			await service.StartAsync(CancellationToken.None);
 
-			AssertActivityReporting(source.StartActivity("ActivityDuringRun"), mockStartObserver, mockStopObserver);
+			AssertActivityReporting(source.StartActivity("ActivityDuringRun"), observer);
 
 			options.Sample = ActivitySamplingResult.None;
 
@@ -47,7 +47,7 @@ namespace Microsoft.Omex.Extensions.Activities.UnitTests
 
 			options.Sample = ActivitySamplingResult.AllDataAndRecorded;
 
-			AssertActivityReporting(source.StartActivity("ActivityWhenConfigEnable"), mockStartObserver, mockStopObserver);
+			AssertActivityReporting(source.StartActivity("ActivityWhenConfigEnable"), observer);
 
 			// check that Activity from Diagnostic listener also captured
 			using (DiagnosticListener listener = new(nameof(ActivityListeners_ControlsActivityCreation)))
@@ -55,12 +55,10 @@ namespace Microsoft.Omex.Extensions.Activities.UnitTests
 				using Activity activity = new("DiagnosticsListenerActivity");
 
 				listener.StartActivity(activity, null);
-				mockStartObserver.Verify(s => s.OnStart(activity, null), Times.Once);
-				mockStartObserver.Reset();
+				Assert.AreEqual(1, observer.Starts.Count(call => call == (activity, null)));
 
 				listener.StopActivity(activity, null);
-				mockStopObserver.Verify(s => s.OnStop(activity, null), Times.Once);
-				mockStopObserver.Reset();
+				Assert.AreEqual(1, observer.Stops.Count(call => call == (activity, null)));
 			}
 
 			await service.StopAsync(CancellationToken.None);
@@ -68,19 +66,24 @@ namespace Microsoft.Omex.Extensions.Activities.UnitTests
 			Assert.IsNull(source.StartActivity("ActivityAfterStop"));
 		}
 
-		private void AssertActivityReporting(
-			Activity? activity,
-			Mock<IActivityStartObserver> mockStartObserver,
-			Mock<IActivityStopObserver> mockStopObserver)
+		private static void AssertActivityReporting(Activity? activity, RecordingObserver observer)
 		{
 			NullableAssert.IsNotNull(activity);
-			mockStartObserver.Verify(s => s.OnStart(activity, null), Times.Once);
-			mockStartObserver.Reset();
+			Assert.AreEqual(1, observer.Starts.Count(call => call == (activity, null)));
 
 			activity.Dispose();
 
-			mockStopObserver.Verify(s => s.OnStop(activity, null), Times.Once);
-			mockStopObserver.Reset();
+			Assert.AreEqual(1, observer.Stops.Count(call => call == (activity, null)));
+		}
+
+		private sealed class RecordingObserver : IActivityStartObserver, IActivityStopObserver
+		{
+			public ConcurrentQueue<(Activity Activity, object? Payload)> Starts { get; } = new();
+			public ConcurrentQueue<(Activity Activity, object? Payload)> Stops { get; } = new();
+
+			public void OnStart(Activity activity, object? payload) => Starts.Enqueue((activity, payload));
+
+			public void OnStop(Activity activity, object? payload) => Stops.Enqueue((activity, payload));
 		}
 	}
 }

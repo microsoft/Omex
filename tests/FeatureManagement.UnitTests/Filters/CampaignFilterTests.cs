@@ -5,6 +5,7 @@ namespace Microsoft.Omex.Extensions.FeatureManagement.UnitTests.Filters;
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
@@ -12,31 +13,31 @@ using Microsoft.Extensions.Logging;
 using Microsoft.FeatureManagement;
 using Microsoft.Omex.Extensions.FeatureManagement.Filters;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using Moq;
 
 [TestClass]
 public sealed class CampaignFilterTests
 {
 	private const string TestFeatureName = "TestFeature";
-	private readonly Mock<IHttpContextAccessor> m_httpContextAccessorMock;
-	private readonly Mock<ILogger<CampaignFilter>> m_loggerMock;
+	private readonly HttpContextAccessor m_httpContextAccessor;
+	private readonly RecordingLogger<CampaignFilter> m_logger = new();
 	private readonly CampaignFilter m_filter;
 	private readonly FeatureFilterEvaluationContext m_context;
 	private readonly HttpContext m_httpContext;
 
 	public CampaignFilterTests()
 	{
-		m_httpContextAccessorMock = new();
-		m_loggerMock = new();
-		m_filter = new(m_httpContextAccessorMock.Object, m_loggerMock.Object);
 		m_httpContext = new DefaultHttpContext();
-		m_httpContextAccessorMock.Setup(x => x.HttpContext).Returns(m_httpContext);
+		m_httpContextAccessor = new() { HttpContext = m_httpContext };
+		m_filter = new(m_httpContextAccessor, m_logger);
 		m_context = new()
 		{
 			FeatureName = TestFeatureName,
 			Parameters = new ConfigurationBuilder().Build(),
 		};
 	}
+
+	[TestCleanup]
+	public void ClearHttpContext() => m_httpContextAccessor.HttpContext = null;
 
 	#region EvaluateAsync
 
@@ -123,7 +124,7 @@ public sealed class CampaignFilterTests
 	public async Task EvaluateAsync_WhenHttpContextIsNull_ReturnsFalse()
 	{
 		// ARRANGE
-		m_httpContextAccessorMock.Setup(x => x.HttpContext).Returns((HttpContext?)null);
+		m_httpContextAccessor.HttpContext = null;
 
 		Dictionary<string, string?> configValues = new()
 		{
@@ -354,22 +355,10 @@ public sealed class CampaignFilterTests
 	#endregion
 
 	private void VerifyIncludedLogging(bool expectedIsEnabled) =>
-		m_loggerMock.Verify(
-			logger => logger.Log(
-				LogLevel.Information,
-				It.IsAny<EventId>(),
-				It.Is<It.IsAnyType>((v, t) => v != null && string.Equals(v.ToString(), $"CampaignFilter returning '{expectedIsEnabled}' for '{TestFeatureName}' as campaign is included.", StringComparison.Ordinal)),
-				It.IsAny<Exception>(),
-				It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
-			Times.Once);
+		Assert.AreEqual(1, m_logger.Entries.Count(entry => entry.Level == LogLevel.Information
+			&& string.Equals(entry.Message, $"CampaignFilter returning '{expectedIsEnabled}' for '{TestFeatureName}' as campaign is included.", StringComparison.Ordinal)));
 
 	private void VerifyExcludedLogging() =>
-		m_loggerMock.Verify(
-			logger => logger.Log(
-				LogLevel.Information,
-				It.IsAny<EventId>(),
-				It.Is<It.IsAnyType>((v, t) => v != null && string.Equals(v.ToString(), $"CampaignFilter returning false for '{TestFeatureName}' as campaign is excluded.", StringComparison.Ordinal)),
-				It.IsAny<Exception>(),
-				It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
-			Times.Once);
+		Assert.AreEqual(1, m_logger.Entries.Count(entry => entry.Level == LogLevel.Information
+			&& string.Equals(entry.Message, $"CampaignFilter returning false for '{TestFeatureName}' as campaign is excluded.", StringComparison.Ordinal)));
 }

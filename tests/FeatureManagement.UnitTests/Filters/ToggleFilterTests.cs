@@ -4,34 +4,28 @@
 namespace Microsoft.Omex.Extensions.FeatureManagement.UnitTests.Filters;
 
 using System;
+using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 using Microsoft.FeatureManagement;
 using Microsoft.Omex.Extensions.FeatureManagement;
 using Microsoft.Omex.Extensions.FeatureManagement.Filters;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using Moq;
 
 [TestClass]
 public sealed class ToggleFilterTests
 {
 	private const string TestFeatureName = "TestFeature";
-	private readonly Mock<ILogger<ToggleFilter>> m_loggerMock;
-	private readonly Mock<IOptionsMonitor<FeatureOverrideSettings>> m_settingsMock;
+	private readonly RecordingLogger<ToggleFilter> m_logger = new();
 	private readonly ToggleFilter m_filter;
 	private readonly FeatureFilterEvaluationContext m_context;
 	private readonly FeatureOverrideSettings m_featureOverrideSettings;
 
 	public ToggleFilterTests()
 	{
-		m_loggerMock = new();
-		m_settingsMock = new();
 		m_featureOverrideSettings = new();
 
-		m_settingsMock.Setup(s => s.CurrentValue).Returns(m_featureOverrideSettings);
-
-		m_filter = new(m_loggerMock.Object, m_settingsMock.Object);
+		m_filter = new(m_logger, new FixedFeatureOverrideOptions(m_featureOverrideSettings));
 		m_context = new()
 		{
 			FeatureName = TestFeatureName,
@@ -113,12 +107,6 @@ public sealed class ToggleFilterTests
 	#endregion
 
 	private void VerifyLogging(bool expectedIsEnabled) =>
-		m_loggerMock.Verify(
-			logger => logger.Log(
-				LogLevel.Information,
-				It.IsAny<EventId>(),
-				It.Is<It.IsAnyType>((v, t) => v != null && string.Equals(v.ToString(), $"ToggleFilter returning '{expectedIsEnabled}' for '{TestFeatureName}'.", StringComparison.Ordinal)),
-				It.IsAny<Exception>(),
-				It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
-			Times.Once);
+		Assert.AreEqual(1, m_logger.Entries.Count(entry => entry.Level == LogLevel.Information
+			&& string.Equals(entry.Message, $"ToggleFilter returning '{expectedIsEnabled}' for '{TestFeatureName}'.", StringComparison.Ordinal)));
 }

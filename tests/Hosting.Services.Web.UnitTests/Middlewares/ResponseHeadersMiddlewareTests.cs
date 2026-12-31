@@ -5,10 +5,9 @@ using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
-using Microsoft.Omex.Extensions.Abstractions.ExecutionContext;
 using Microsoft.Omex.Extensions.Hosting.Services.Web.Middlewares;
+using Microsoft.Omex.Extensions.Hosting.Services.Web.UnitTests;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using Moq;
 
 namespace Hosting.Services.Web.UnitTests
 {
@@ -22,20 +21,18 @@ namespace Hosting.Services.Web.UnitTests
 			string machineId = "MachineIdTestValue";
 			string buildVersion = "BuildVersionTestValue";
 
-			Mock<IExecutionContext> mock = new();
-			mock.SetupGet(c => c.MachineId).Returns(machineId);
-			mock.SetupGet(c => c.BuildVersion).Returns(buildVersion);
+			TestExecutionContext executionContext = new(machineId, buildVersion);
 
 			ResponseFeatureForCallbacks feature = new();
 			HttpContext context = new DefaultHttpContext();
 			context.Features.Set<IHttpResponseFeature>(feature);
-			IMiddleware middleware = new ResponseHeadersMiddleware(mock.Object);
+			IMiddleware middleware = new ResponseHeadersMiddleware(executionContext);
 
 			await middleware.InvokeAsync(context, s => Task.CompletedTask).ConfigureAwait(false);
 			await feature.InvokeOnStarting().ConfigureAwait(false);
 
-			mock.Verify(c => c.MachineId, Times.Once);
-			mock.Verify(c => c.BuildVersion, Times.Once);
+			Assert.AreEqual(1, executionContext.MachineIdReadCount);
+			Assert.AreEqual(1, executionContext.BuildVersionReadCount);
 
 			Assert.AreEqual(machineId, context.Response.Headers["X-Machine"].FirstOrDefault());
 			Assert.AreEqual(buildVersion, context.Response.Headers["X-BuildVersion"].FirstOrDefault());

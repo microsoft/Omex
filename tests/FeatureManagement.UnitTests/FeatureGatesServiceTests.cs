@@ -15,31 +15,25 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Omex.Extensions.FeatureManagement;
 using Microsoft.Omex.Extensions.FeatureManagement.Experimentation;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using Moq;
 
 [TestClass]
 public sealed class FeatureGatesServiceTests
 {
 	public TestContext TestContext { get; set; }
 
-	private readonly ActivitySource m_activitySourceMock;
-	private readonly Mock<IExperimentManager> m_experimentManagerMock;
-	private readonly Mock<IExtendedFeatureManager> m_featureManagerMock;
-	private readonly Mock<ILogger<FeatureGatesService>> m_loggerMock;
+	private readonly ActivitySource m_activitySource = new(nameof(FeatureGatesServiceTests));
+	private readonly TestExperimentManager m_experimentManager = new();
+	private readonly TestFeatureManager m_featureManager = new();
+	private readonly RecordingLogger<FeatureGatesService> m_logger = new();
 	private readonly FeatureGatesService m_featureGatesService;
 
 	public FeatureGatesServiceTests()
 	{
-		m_activitySourceMock = new(nameof(FeatureGatesServiceTests));
-		m_experimentManagerMock = new();
-		m_featureManagerMock = new();
-		m_loggerMock = new();
-
 		m_featureGatesService = new(
-			m_activitySourceMock,
-			m_experimentManagerMock.Object,
-			m_featureManagerMock.Object,
-			m_loggerMock.Object);
+			m_activitySource,
+			m_experimentManager,
+			m_featureManager,
+			m_logger);
 	}
 
 	#region GetFeatureGatesAsync
@@ -49,9 +43,9 @@ public sealed class FeatureGatesServiceTests
 	{
 		// ARRANGE
 		List<string> features = ["FE_Test1", "FE_Test2", "Other"];
-		m_featureManagerMock.Setup(m => m.GetFeatureNamesAsync()).Returns(AsyncEnumerable.ToAsyncEnumerable(features));
-		m_featureManagerMock.Setup(m => m.IsEnabledAsync("FE_Test1")).ReturnsAsync(true);
-		m_featureManagerMock.Setup(m => m.IsEnabledAsync("FE_Test2")).ReturnsAsync(false);
+		m_featureManager.FeatureNames = AsyncEnumerable.ToAsyncEnumerable(features);
+		m_featureManager.FeatureResults["FE_Test1"] = Task.FromResult(true);
+		m_featureManager.FeatureResults["FE_Test2"] = Task.FromResult(false);
 
 		// ACT
 		IDictionary<string, object> result = await m_featureGatesService.GetFeatureGatesAsync();
@@ -67,7 +61,7 @@ public sealed class FeatureGatesServiceTests
 	{
 		// ARRANGE
 		List<string> features = ["Other1", "Other2"];
-		m_featureManagerMock.Setup(m => m.GetFeatureNamesAsync()).Returns(AsyncEnumerable.ToAsyncEnumerable(features));
+		m_featureManager.FeatureNames = AsyncEnumerable.ToAsyncEnumerable(features);
 
 		// ACT
 		IDictionary<string, object> result = await m_featureGatesService.GetFeatureGatesAsync();
@@ -81,9 +75,9 @@ public sealed class FeatureGatesServiceTests
 	{
 		// ARRANGE
 		List<string> features = ["FE_Test1", "fe_test1"]; // Different casing
-		m_featureManagerMock.Setup(m => m.GetFeatureNamesAsync()).Returns(AsyncEnumerable.ToAsyncEnumerable(features));
-		m_featureManagerMock.Setup(m => m.IsEnabledAsync("FE_Test1")).ReturnsAsync(true);
-		m_featureManagerMock.Setup(m => m.IsEnabledAsync("fe_test1")).ReturnsAsync(false);
+		m_featureManager.FeatureNames = AsyncEnumerable.ToAsyncEnumerable(features);
+		m_featureManager.FeatureResults["FE_Test1"] = Task.FromResult(true);
+		m_featureManager.FeatureResults["fe_test1"] = Task.FromResult(false);
 
 		// ACT
 		IDictionary<string, object> result = await m_featureGatesService.GetFeatureGatesAsync();
@@ -106,8 +100,7 @@ public sealed class FeatureGatesServiceTests
 			{ "Gate1", true },
 			{ "Gate2", "value" },
 		};
-		m_experimentManagerMock.Setup(e => e.GetFlightsAsync(It.IsAny<IDictionary<string, string>>(), It.IsAny<CancellationToken>()))
-			.ReturnsAsync(expectedResponse);
+		m_experimentManager.Flights = expectedResponse;
 
 		Dictionary<string, string> filters = new()
 		{
@@ -128,8 +121,7 @@ public sealed class FeatureGatesServiceTests
 	public async Task GetExperimentalFeaturesAsync_WhenCalled_LogsFiltersCorrectly()
 	{
 		// ARRANGE
-		m_experimentManagerMock.Setup(e => e.GetFlightsAsync(It.IsAny<IDictionary<string, string>>(), It.IsAny<CancellationToken>()))
-			.ReturnsAsync(new Dictionary<string, object>());
+		m_experimentManager.Flights = new Dictionary<string, object>();
 
 		Dictionary<string, string> filters = new()
 		{
@@ -141,14 +133,9 @@ public sealed class FeatureGatesServiceTests
 		await m_featureGatesService.GetExperimentalFeaturesAsync(filters, TestContext.CancellationTokenSource.Token);
 
 		// ASSERT
-		m_loggerMock.Verify(
-			x => x.Log(
-				LogLevel.Information,
-				It.IsAny<EventId>(),
-				It.Is<It.IsAnyType>((v, t) => v != null && v.ToString()!.Contains("CustomerId:12345") && v.ToString()!.Contains("Market:US")),
-				It.IsAny<Exception>(),
-				It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
-			Times.Once);
+		Assert.AreEqual(1, m_logger.Entries.Count(entry => entry.Level == LogLevel.Information
+			&& entry.Message?.Contains("CustomerId:12345", StringComparison.Ordinal) == true
+			&& entry.Message.Contains("Market:US", StringComparison.Ordinal)));
 	}
 
 	#endregion
@@ -167,8 +154,7 @@ public sealed class FeatureGatesServiceTests
 	public async Task GetExperimentFeatureValueAsync_WhenFeatureNotPresent_ReturnsFalse()
 	{
 		// ARRANGE
-		m_experimentManagerMock.Setup(e => e.GetFlightsAsync(It.IsAny<IDictionary<string, string>>(), It.IsAny<CancellationToken>()))
-			.ReturnsAsync(new Dictionary<string, object>());
+		m_experimentManager.Flights = new Dictionary<string, object>();
 
 		// ACT
 		FeatureGateResult result = await m_featureGatesService.GetExperimentFeatureValueAsync("Gate1", new Dictionary<string, string>(), TestContext.CancellationTokenSource.Token);
@@ -185,8 +171,7 @@ public sealed class FeatureGatesServiceTests
 	{
 		// ARRANGE
 		Dictionary<string, object> featureFlags = new() { { "Gate1", featureValue } };
-		m_experimentManagerMock.Setup(e => e.GetFlightsAsync(It.IsAny<IDictionary<string, string>>(), It.IsAny<CancellationToken>()))
-			.ReturnsAsync(featureFlags);
+		m_experimentManager.Flights = featureFlags;
 
 		// ACT
 		FeatureGateResult result = await m_featureGatesService.GetExperimentFeatureValueAsync("Gate1", new Dictionary<string, string>(), TestContext.CancellationTokenSource.Token);
@@ -201,8 +186,7 @@ public sealed class FeatureGatesServiceTests
 	{
 		// ARRANGE
 		Dictionary<string, object> featureFlags = new() { { "Gate1", true } };
-		m_experimentManagerMock.Setup(e => e.GetFlightsAsync(It.IsAny<IDictionary<string, string>>(), It.IsAny<CancellationToken>()))
-			.ReturnsAsync(featureFlags);
+		m_experimentManager.Flights = featureFlags;
 
 		// ACT
 		FeatureGateResult result = await m_featureGatesService.GetExperimentFeatureValueAsync("Gate1", new Dictionary<string, string>(), TestContext.CancellationTokenSource.Token);
@@ -217,8 +201,7 @@ public sealed class FeatureGatesServiceTests
 	{
 		// ARRANGE
 		Dictionary<string, object> featureFlags = new() { { "Gate1", false } };
-		m_experimentManagerMock.Setup(e => e.GetFlightsAsync(It.IsAny<IDictionary<string, string>>(), It.IsAny<CancellationToken>()))
-			.ReturnsAsync(featureFlags);
+		m_experimentManager.Flights = featureFlags;
 
 		// ACT
 		FeatureGateResult result = await m_featureGatesService.GetExperimentFeatureValueAsync("Gate1", new Dictionary<string, string>(), TestContext.CancellationTokenSource.Token);
@@ -233,8 +216,7 @@ public sealed class FeatureGatesServiceTests
 	{
 		// ARRANGE
 		Dictionary<string, object> featureFlags = new() { { "Gate1", "true" } };
-		m_experimentManagerMock.Setup(e => e.GetFlightsAsync(It.IsAny<IDictionary<string, string>>(), It.IsAny<CancellationToken>()))
-			.ReturnsAsync(featureFlags);
+		m_experimentManager.Flights = featureFlags;
 
 		// ACT
 		FeatureGateResult result = await m_featureGatesService.GetExperimentFeatureValueAsync("Gate1", new Dictionary<string, string>(), TestContext.CancellationTokenSource.Token);
@@ -249,8 +231,7 @@ public sealed class FeatureGatesServiceTests
 	{
 		// ARRANGE
 		Dictionary<string, object> featureFlags = new() { { "Gate1", "false" } };
-		m_experimentManagerMock.Setup(e => e.GetFlightsAsync(It.IsAny<IDictionary<string, string>>(), It.IsAny<CancellationToken>()))
-			.ReturnsAsync(featureFlags);
+		m_experimentManager.Flights = featureFlags;
 
 		// ACT
 		FeatureGateResult result = await m_featureGatesService.GetExperimentFeatureValueAsync("Gate1", new Dictionary<string, string>(), TestContext.CancellationTokenSource.Token);
@@ -265,8 +246,7 @@ public sealed class FeatureGatesServiceTests
 	{
 		// ARRANGE
 		Dictionary<string, object> featureFlags = new() { { "Gate1", "custom" } };
-		m_experimentManagerMock.Setup(e => e.GetFlightsAsync(It.IsAny<IDictionary<string, string>>(), It.IsAny<CancellationToken>()))
-			.ReturnsAsync(featureFlags);
+		m_experimentManager.Flights = featureFlags;
 
 		// ACT
 		FeatureGateResult result = await m_featureGatesService.GetExperimentFeatureValueAsync("Gate1", new Dictionary<string, string>(), TestContext.CancellationTokenSource.Token);
@@ -292,7 +272,7 @@ public sealed class FeatureGatesServiceTests
 	public async Task IsFeatureGateApplicableAsync_WhenFeatureEnabled_ReturnsTrue()
 	{
 		// ARRANGE
-		m_featureManagerMock.Setup(m => m.IsEnabledAsync("FE_Test1")).ReturnsAsync(true);
+		m_featureManager.FeatureResults["FE_Test1"] = Task.FromResult(true);
 
 		// ACT
 		bool result = await m_featureGatesService.IsFeatureGateApplicableAsync("FE_Test1");
@@ -305,7 +285,7 @@ public sealed class FeatureGatesServiceTests
 	public async Task IsFeatureGateApplicableAsync_WhenFeatureDisabled_ReturnsFalse()
 	{
 		// ARRANGE
-		m_featureManagerMock.Setup(m => m.IsEnabledAsync("FE_Test1")).ReturnsAsync(false);
+		m_featureManager.FeatureResults["FE_Test1"] = Task.FromResult(false);
 
 		// ACT
 		bool result = await m_featureGatesService.IsFeatureGateApplicableAsync("FE_Test1");
@@ -330,38 +310,37 @@ public sealed class FeatureGatesServiceTests
 	public async Task IsExperimentApplicableAsync_WhenOverrideExistsTrue_ReturnsTrue()
 	{
 		// ARRANGE
-		m_featureManagerMock.Setup(m => m.GetOverride("Gate1")).Returns(true);
+		m_featureManager.Overrides["Gate1"] = true;
 
 		// ACT
 		bool result = await m_featureGatesService.IsExperimentApplicableAsync("Gate1", new Dictionary<string, string>(), TestContext.CancellationTokenSource.Token);
 
 		// ASSERT
 		Assert.IsTrue(result);
-		m_experimentManagerMock.Verify(e => e.GetFlightsAsync(It.IsAny<IDictionary<string, string>>(), It.IsAny<CancellationToken>()), Times.Never);
+		Assert.AreEqual(0, m_experimentManager.FlightsCallCount);
 	}
 
 	[TestMethod]
 	public async Task IsExperimentApplicableAsync_WhenOverrideExistsFalse_ReturnsFalse()
 	{
 		// ARRANGE
-		m_featureManagerMock.Setup(m => m.GetOverride("Gate1")).Returns(false);
+		m_featureManager.Overrides["Gate1"] = false;
 
 		// ACT
 		bool result = await m_featureGatesService.IsExperimentApplicableAsync("Gate1", new Dictionary<string, string>(), TestContext.CancellationTokenSource.Token);
 
 		// ASSERT
 		Assert.IsFalse(result);
-		m_experimentManagerMock.Verify(e => e.GetFlightsAsync(It.IsAny<IDictionary<string, string>>(), It.IsAny<CancellationToken>()), Times.Never);
+		Assert.AreEqual(0, m_experimentManager.FlightsCallCount);
 	}
 
 	[TestMethod]
 	public async Task IsExperimentApplicableAsync_WhenNoOverrideAndFeatureNotInExperiment_ChecksFeatureManager()
 	{
 		// ARRANGE
-		m_featureManagerMock.Setup(m => m.GetOverride("Gate1")).Returns((bool?)null);
-		m_featureManagerMock.Setup(m => m.IsEnabledAsync("Gate1")).ReturnsAsync(true);
-		m_experimentManagerMock.Setup(e => e.GetFlightsAsync(It.IsAny<IDictionary<string, string>>(), It.IsAny<CancellationToken>()))
-			.ReturnsAsync(new Dictionary<string, object>());
+		m_featureManager.Overrides["Gate1"] = null;
+		m_featureManager.FeatureResults["Gate1"] = Task.FromResult(true);
+		m_experimentManager.Flights = new Dictionary<string, object>();
 
 		// ACT
 		bool result = await m_featureGatesService.IsExperimentApplicableAsync("Gate1", new Dictionary<string, string>(), TestContext.CancellationTokenSource.Token);
@@ -374,11 +353,10 @@ public sealed class FeatureGatesServiceTests
 	public async Task IsExperimentApplicableAsync_WhenNoOverrideAndFeatureValueIsEmpty_ChecksFeatureManager()
 	{
 		// ARRANGE
-		m_featureManagerMock.Setup(m => m.GetOverride("Gate1")).Returns((bool?)null);
-		m_featureManagerMock.Setup(m => m.IsEnabledAsync("Gate1")).ReturnsAsync(true);
+		m_featureManager.Overrides["Gate1"] = null;
+		m_featureManager.FeatureResults["Gate1"] = Task.FromResult(true);
 		Dictionary<string, object> featureFlags = new() { { "Gate1", string.Empty } };
-		m_experimentManagerMock.Setup(e => e.GetFlightsAsync(It.IsAny<IDictionary<string, string>>(), It.IsAny<CancellationToken>()))
-			.ReturnsAsync(featureFlags);
+		m_experimentManager.Flights = featureFlags;
 
 		// ACT
 		bool result = await m_featureGatesService.IsExperimentApplicableAsync("Gate1", new Dictionary<string, string>(), TestContext.CancellationTokenSource.Token);
@@ -391,10 +369,9 @@ public sealed class FeatureGatesServiceTests
 	public async Task IsExperimentApplicableAsync_WhenExperimentValueIsTrue_ReturnsTrue()
 	{
 		// ARRANGE
-		m_featureManagerMock.Setup(m => m.GetOverride("Gate1")).Returns((bool?)null);
+		m_featureManager.Overrides["Gate1"] = null;
 		Dictionary<string, object> featureFlags = new() { { "Gate1", "true" } };
-		m_experimentManagerMock.Setup(e => e.GetFlightsAsync(It.IsAny<IDictionary<string, string>>(), It.IsAny<CancellationToken>()))
-			.ReturnsAsync(featureFlags);
+		m_experimentManager.Flights = featureFlags;
 
 		// ACT
 		bool result = await m_featureGatesService.IsExperimentApplicableAsync("Gate1", new Dictionary<string, string>(), TestContext.CancellationTokenSource.Token);
@@ -407,10 +384,9 @@ public sealed class FeatureGatesServiceTests
 	public async Task IsExperimentApplicableAsync_WhenExperimentValueIsFalse_ReturnsFalse()
 	{
 		// ARRANGE
-		m_featureManagerMock.Setup(m => m.GetOverride("Gate1")).Returns((bool?)null);
+		m_featureManager.Overrides["Gate1"] = null;
 		Dictionary<string, object> featureFlags = new() { { "Gate1", "false" } };
-		m_experimentManagerMock.Setup(e => e.GetFlightsAsync(It.IsAny<IDictionary<string, string>>(), It.IsAny<CancellationToken>()))
-			.ReturnsAsync(featureFlags);
+		m_experimentManager.Flights = featureFlags;
 
 		// ACT
 		bool result = await m_featureGatesService.IsExperimentApplicableAsync("Gate1", new Dictionary<string, string>(), TestContext.CancellationTokenSource.Token);
@@ -423,10 +399,9 @@ public sealed class FeatureGatesServiceTests
 	public async Task IsExperimentApplicableAsync_WhenExperimentValueIsTrueBool_ReturnsTrue()
 	{
 		// ARRANGE
-		m_featureManagerMock.Setup(m => m.GetOverride("Gate1")).Returns((bool?)null);
+		m_featureManager.Overrides["Gate1"] = null;
 		Dictionary<string, object> featureFlags = new() { { "Gate1", true } };
-		m_experimentManagerMock.Setup(e => e.GetFlightsAsync(It.IsAny<IDictionary<string, string>>(), It.IsAny<CancellationToken>()))
-			.ReturnsAsync(featureFlags);
+		m_experimentManager.Flights = featureFlags;
 
 		// ACT
 		bool result = await m_featureGatesService.IsExperimentApplicableAsync("Gate1", new Dictionary<string, string>(), TestContext.CancellationTokenSource.Token);
@@ -439,10 +414,9 @@ public sealed class FeatureGatesServiceTests
 	public async Task IsExperimentApplicableAsync_WhenExperimentValueIsFalseBool_ReturnsFalse()
 	{
 		// ARRANGE
-		m_featureManagerMock.Setup(m => m.GetOverride("Gate1")).Returns((bool?)null);
+		m_featureManager.Overrides["Gate1"] = null;
 		Dictionary<string, object> featureFlags = new() { { "Gate1", false } };
-		m_experimentManagerMock.Setup(e => e.GetFlightsAsync(It.IsAny<IDictionary<string, string>>(), It.IsAny<CancellationToken>()))
-			.ReturnsAsync(featureFlags);
+		m_experimentManager.Flights = featureFlags;
 
 		// ACT
 		bool result = await m_featureGatesService.IsExperimentApplicableAsync("Gate1", new Dictionary<string, string>(), TestContext.CancellationTokenSource.Token);
@@ -455,10 +429,9 @@ public sealed class FeatureGatesServiceTests
 	public async Task IsExperimentApplicableAsync_WhenExperimentValueIsNonBool_ReturnsTrue()
 	{
 		// ARRANGE
-		m_featureManagerMock.Setup(m => m.GetOverride("Gate1")).Returns((bool?)null);
+		m_featureManager.Overrides["Gate1"] = null;
 		Dictionary<string, object> featureFlags = new() { { "Gate1", "custom" } };
-		m_experimentManagerMock.Setup(e => e.GetFlightsAsync(It.IsAny<IDictionary<string, string>>(), It.IsAny<CancellationToken>()))
-			.ReturnsAsync(featureFlags);
+		m_experimentManager.Flights = featureFlags;
 
 		// ACT
 		bool result = await m_featureGatesService.IsExperimentApplicableAsync("Gate1", new Dictionary<string, string>(), TestContext.CancellationTokenSource.Token);
@@ -471,19 +444,31 @@ public sealed class FeatureGatesServiceTests
 	public async Task IsExperimentApplicableAsync_WhenNoOverrideAndFeatureValueIsWhitespaceAndFeatureDisabled_ReturnsFalse()
 	{
 		// ARRANGE
-		m_featureManagerMock.Setup(m => m.GetOverride("Gate1")).Returns((bool?)null);
-		m_featureManagerMock.Setup(m => m.IsEnabledAsync("Gate1")).ReturnsAsync(false);
+		m_featureManager.Overrides["Gate1"] = null;
+		m_featureManager.FeatureResults["Gate1"] = Task.FromResult(false);
 		Dictionary<string, object> featureFlags = new() { { "Gate1", "   " } };
-		m_experimentManagerMock.Setup(e => e.GetFlightsAsync(It.IsAny<IDictionary<string, string>>(), It.IsAny<CancellationToken>()))
-			.ReturnsAsync(featureFlags);
+		m_experimentManager.Flights = featureFlags;
 
 		// ACT
 		bool result = await m_featureGatesService.IsExperimentApplicableAsync("Gate1", new Dictionary<string, string>(), TestContext.CancellationTokenSource.Token);
 
 		// ASSERT
 		Assert.IsFalse(result);
-		m_featureManagerMock.Verify(m => m.IsEnabledAsync("Gate1"), Times.Once);
+		CollectionAssert.AreEqual(new[] { "Gate1" }, m_featureManager.EnabledCalls);
 	}
 
 	#endregion
+
+	private sealed class TestExperimentManager : IExperimentManager
+	{
+		public IDictionary<string, object> Flights { get; set; } = new Dictionary<string, object>();
+
+		public int FlightsCallCount { get; private set; }
+
+		public Task<IDictionary<string, object>> GetFlightsAsync(IDictionary<string, string> filters, CancellationToken cancellationToken)
+		{
+			FlightsCallCount++;
+			return Task.FromResult(Flights);
+		}
+	}
 }

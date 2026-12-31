@@ -15,25 +15,20 @@ using Microsoft.FeatureManagement;
 using Microsoft.Omex.Extensions.FeatureManagement.Filters;
 using Microsoft.Omex.Extensions.FeatureManagement.Filters.Configuration;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using Moq;
 
 [TestClass]
 public sealed class IPAddressFilterTests
 {
 	private const string TestFeatureName = "TestFeature";
-	private readonly Mock<IHttpContextAccessor> m_httpContextAccessorMock;
-	private readonly Mock<IIPRangeProvider> m_ipRangeProviderMock;
-	private readonly Mock<ILogger<IPAddressFilter>> m_loggerMock;
+	private readonly HttpContextAccessor m_httpContextAccessor;
+	private readonly TestIPRangeProvider m_ipRangeProvider = new();
+	private readonly RecordingLogger<IPAddressFilter> m_logger = new();
 	private readonly IPAddressFilter m_filter;
 	private readonly FeatureFilterEvaluationContext m_context;
 	private readonly DefaultHttpContext m_httpContext;
 
 	public IPAddressFilterTests()
 	{
-		m_httpContextAccessorMock = new();
-		m_ipRangeProviderMock = new();
-		m_loggerMock = new();
-
 		// Setup IP ranges for tests.
 		IPNetwork[] ipRanges =
 		[
@@ -41,22 +36,21 @@ public sealed class IPAddressFilterTests
 			IPNetwork.Parse("172.16.0.0/12"),
 		];
 
-		m_ipRangeProviderMock
-			.Setup(x => x.GetIPRanges("TESTIPS"))
-			.Returns(ipRanges);
-		m_ipRangeProviderMock
-			.Setup(x => x.GetIPRanges("testips"))
-			.Returns(ipRanges);
+		m_ipRangeProvider.Ranges["TESTIPS"] = ipRanges;
+		m_ipRangeProvider.Ranges["testips"] = ipRanges;
 
-		m_filter = new(m_httpContextAccessorMock.Object, m_ipRangeProviderMock.Object, m_loggerMock.Object);
 		m_httpContext = new();
-		m_httpContextAccessorMock.Setup(x => x.HttpContext).Returns(m_httpContext);
+		m_httpContextAccessor = new() { HttpContext = m_httpContext };
+		m_filter = new(m_httpContextAccessor, m_ipRangeProvider, m_logger);
 		m_context = new()
 		{
 			FeatureName = TestFeatureName,
 			Parameters = new ConfigurationBuilder().Build(),
 		};
 	}
+
+	[TestCleanup]
+	public void ClearHttpContext() => m_httpContextAccessor.HttpContext = null;
 
 	#region EvaluateAsync
 
@@ -97,7 +91,7 @@ public sealed class IPAddressFilterTests
 			.Build();
 
 		m_context.Parameters = configuration;
-		m_httpContextAccessorMock.Setup(h => h.HttpContext).Returns((HttpContext?)null);
+		m_httpContextAccessor.HttpContext = null;
 
 		// ACT
 		bool result = await m_filter.EvaluateAsync(m_context);
@@ -227,7 +221,7 @@ public sealed class IPAddressFilterTests
 			.Build();
 
 		m_context.Parameters = configuration;
-		m_ipRangeProviderMock.Setup(x => x.GetIPRanges("SomeOtherRange")).Returns((IPNetwork[]?)null);
+		m_ipRangeProvider.Ranges["SomeOtherRange"] = null;
 
 		// Use a test IP, but the range is not set to TESTIPS.
 		IPAddress testIp = IPAddress.Parse("10.1.1.1");
@@ -264,7 +258,7 @@ public sealed class IPAddressFilterTests
 			IPNetwork.Parse("192.168.0.0/16"),
 		];
 
-		m_ipRangeProviderMock.Setup(x => x.GetIPRanges("CUSTOMRANGE")).Returns(customRanges);
+		m_ipRangeProvider.Ranges["CUSTOMRANGE"] = customRanges;
 
 		// Use an IP that is in the custom range.
 		IPAddress customRangeIp = IPAddress.Parse("10.1.1.1");
@@ -348,7 +342,7 @@ public sealed class IPAddressFilterTests
 			.Build();
 
 		m_context.Parameters = configuration;
-		m_ipRangeProviderMock.Setup(x => x.GetIPRanges("EMPTYRANGE")).Returns([]);
+		m_ipRangeProvider.Ranges["EMPTYRANGE"] = [];
 
 		// Use any IP address.
 		IPAddress testIp = IPAddress.Parse("203.0.113.10");
@@ -387,8 +381,7 @@ public sealed class IPAddressFilterTests
 
 		// ASSERT
 		// Ensure that none of the logged messages contain the literal IP address.
-		IEnumerable<string> loggedMessages = m_loggerMock.Invocations
-			.Select(i => i.Arguments[2]?.ToString() ?? string.Empty);
+		IEnumerable<string> loggedMessages = m_logger.Entries.Select(entry => entry.Message ?? string.Empty);
 		foreach (string message in loggedMessages)
 		{
 			Assert.IsFalse(message.Contains(ipAddress, StringComparison.Ordinal), $"Log message should not contain IP address '{ipAddress}', but was: '{message}'.");
@@ -423,25 +416,20 @@ public sealed class IPAddressFilterTests
 	#endregion
 
 	private void VerifyLogging(bool expectedIsEnabled) =>
-		m_loggerMock.Verify(
-			logger => logger.Log(
-				LogLevel.Information,
-				It.IsAny<EventId>(),
-				It.Is<It.IsAnyType>((v, t) => v != null && string.Equals(v.ToString(), $"IPAddressFilter returning '{expectedIsEnabled}' for '{TestFeatureName}'.", StringComparison.Ordinal)),
-				It.IsAny<Exception>(),
-				It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
-			Times.Once);
+		Assert.AreEqual(1, m_logger.Entries.Count(entry => entry.Level == LogLevel.Information
+			&& string.Equals(entry.Message, $"IPAddressFilter returning '{expectedIsEnabled}' for '{TestFeatureName}'.", StringComparison.Ordinal)));
 
 	private void VerifyIPRangeLogging(bool isAllowed)
 	{
 		string verb = isAllowed ? "allowed" : "blocked";
-		m_loggerMock.Verify(
-			logger => logger.Log(
-				LogLevel.Information,
-				It.IsAny<EventId>(),
-				It.Is<It.IsAnyType>((v, t) => v != null && string.Equals(v.ToString(), $"IPAddressFilter '{verb}' access to '{TestFeatureName}'.", StringComparison.Ordinal)),
-				It.IsAny<Exception>(),
-				It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
-			Times.Once);
+		Assert.AreEqual(1, m_logger.Entries.Count(entry => entry.Level == LogLevel.Information
+			&& string.Equals(entry.Message, $"IPAddressFilter '{verb}' access to '{TestFeatureName}'.", StringComparison.Ordinal)));
+	}
+
+	private sealed class TestIPRangeProvider : IIPRangeProvider
+	{
+		public Dictionary<string, IPNetwork[]?> Ranges { get; } = new(StringComparer.Ordinal);
+
+		public IPNetwork[]? GetIPRanges(string rangeName) => Ranges.GetValueOrDefault(rangeName);
 	}
 }

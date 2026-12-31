@@ -9,41 +9,30 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
-using Microsoft.FeatureManagement;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Omex.Extensions.FeatureManagement;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using Moq;
 
 [TestClass]
 public sealed class ExtendedFeatureManagerTests
 {
 	public TestContext TestContext { get; set; }
 
-	private readonly Mock<IFeatureManager> m_featureManagerMock;
-	private readonly Mock<ILogger<ExtendedFeatureManager>> m_loggerMock;
-	private readonly Mock<IOptionsMonitor<FeatureOverrideSettings>> m_settingsMock;
+	private readonly TestFeatureManager m_featureManager = new();
 	private readonly ExtendedFeatureManager m_extendedFeatureManager;
 	private static readonly string[] s_expected = ["feature1", "feature2", "feature3"];
 
 	public ExtendedFeatureManagerTests()
 	{
-		m_featureManagerMock = new();
-		m_loggerMock = new();
-		m_settingsMock = new();
-
 		FeatureOverrideSettings settings = new()
 		{
 			Disabled = ["DisabledFeature1", "DisabledFeature2"],
 			Enabled = ["EnabledFeature1", "EnabledFeature2"],
 		};
-		m_settingsMock.Setup(s => s.CurrentValue).Returns(settings);
-
 		m_extendedFeatureManager = new(
-			m_featureManagerMock.Object,
-			m_loggerMock.Object,
-			m_settingsMock.Object);
+			m_featureManager,
+			NullLogger<ExtendedFeatureManager>.Instance,
+			new FixedFeatureOverrideOptions(settings));
 	}
 
 	#region GetOverride
@@ -115,14 +104,14 @@ public sealed class ExtendedFeatureManagerTests
 	{
 		// ARRANGE
 		IAsyncEnumerable<string> expectedNames = AsyncEnumerable.ToAsyncEnumerable(s_expected);
-		m_featureManagerMock.Setup(m => m.GetFeatureNamesAsync()).Returns(expectedNames);
+		m_featureManager.FeatureNames = expectedNames;
 
 		// ACT
 		IAsyncEnumerable<string> result = m_extendedFeatureManager.GetFeatureNamesAsync();
 		List<string> resultList = await AsyncEnumerable.ToListAsync(result, TestContext.CancellationTokenSource.Token);
 
 		// ASSERT
-		m_featureManagerMock.Verify(m => m.GetFeatureNamesAsync(), Times.Once);
+		Assert.AreEqual(1, m_featureManager.FeatureNamesCallCount);
 		CollectionAssert.AreEqual(await AsyncEnumerable.ToListAsync(expectedNames, TestContext.CancellationTokenSource.Token), resultList);
 	}
 
@@ -150,15 +139,14 @@ public sealed class ExtendedFeatureManagerTests
 	{
 		// ARRANGE
 		const string featureName = "TestFeature";
-		m_featureManagerMock.Setup(m => m.IsEnabledAsync(featureName))
-			.ReturnsAsync(featureManagerResult);
+		m_featureManager.FeatureResults[featureName] = Task.FromResult(featureManagerResult);
 
 		// ACT
 		bool result = await m_extendedFeatureManager.IsEnabledAsync(featureName);
 
 		// ASSERT
 		Assert.AreEqual(featureManagerResult, result);
-		m_featureManagerMock.Verify(m => m.IsEnabledAsync(featureName), Times.Once);
+		CollectionAssert.AreEqual(new[] { featureName }, m_featureManager.EnabledCalls);
 	}
 
 	[TestMethod]
@@ -172,7 +160,7 @@ public sealed class ExtendedFeatureManagerTests
 
 		// ASSERT
 		Assert.IsTrue(result);
-		m_featureManagerMock.Verify(m => m.IsEnabledAsync(It.IsAny<string>()), Times.Never);
+		Assert.IsEmpty(m_featureManager.EnabledCalls);
 	}
 
 	[TestMethod]
@@ -186,7 +174,7 @@ public sealed class ExtendedFeatureManagerTests
 
 		// ASSERT
 		Assert.IsFalse(result);
-		m_featureManagerMock.Verify(m => m.IsEnabledAsync(It.IsAny<string>()), Times.Never);
+		Assert.IsEmpty(m_featureManager.EnabledCalls);
 	}
 
 	#endregion
@@ -215,15 +203,14 @@ public sealed class ExtendedFeatureManagerTests
 		// ARRANGE
 		const string featureName = "TestFeature";
 		const int context = 0;
-		m_featureManagerMock.Setup(m => m.IsEnabledAsync(featureName, context))
-			.ReturnsAsync(featureManagerResult);
+		m_featureManager.ContextualResults[(featureName, typeof(int), context)] = featureManagerResult;
 
 		// ACT
 		bool result = await m_extendedFeatureManager.IsEnabledAsync(featureName, context);
 
 		// ASSERT
 		Assert.AreEqual(featureManagerResult, result);
-		m_featureManagerMock.Verify(m => m.IsEnabledAsync(featureName, context), Times.Once);
+		CollectionAssert.AreEqual(new[] { (featureName, typeof(int), (object?)context) }, m_featureManager.ContextualCalls);
 	}
 
 	[TestMethod]
@@ -238,7 +225,7 @@ public sealed class ExtendedFeatureManagerTests
 
 		// ASSERT
 		Assert.IsTrue(result);
-		m_featureManagerMock.Verify(m => m.IsEnabledAsync(It.IsAny<string>(), It.IsAny<object>()), Times.Never);
+		Assert.IsEmpty(m_featureManager.ContextualCalls);
 	}
 
 	[TestMethod]
@@ -253,7 +240,7 @@ public sealed class ExtendedFeatureManagerTests
 
 		// ASSERT
 		Assert.IsFalse(result);
-		m_featureManagerMock.Verify(m => m.IsEnabledAsync(It.IsAny<string>(), It.IsAny<object>()), Times.Never);
+		Assert.IsEmpty(m_featureManager.ContextualCalls);
 	}
 
 	#endregion

@@ -7,10 +7,8 @@ using System.Linq;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.FeatureManagement;
-using Microsoft.Omex.Extensions.FeatureManagement;
 using Microsoft.Omex.Extensions.FeatureManagement.Extensions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using Moq;
 
 [TestClass]
 public sealed class ServiceCollectionExtensionsTests
@@ -22,13 +20,10 @@ public sealed class ServiceCollectionExtensionsTests
 	{
 		// ARRANGE
 		IServiceCollection services = new ServiceCollection();
-		Mock<IConfigurationSection> mockFeatureOverrideSection = new();
-
-		Mock<IConfiguration> mockConfiguration = new();
-		mockConfiguration.Setup(c => c.GetSection(nameof(FeatureOverrideSettings))).Returns(mockFeatureOverrideSection.Object);
+		IConfiguration configuration = new ConfigurationBuilder().Build();
 
 		// ACT
-		IServiceCollection result = services.AddOmexFeatureManagement(mockConfiguration.Object);
+		IServiceCollection result = services.AddOmexFeatureManagement(configuration);
 
 		// ASSERT
 		Assert.IsNotNull(result);

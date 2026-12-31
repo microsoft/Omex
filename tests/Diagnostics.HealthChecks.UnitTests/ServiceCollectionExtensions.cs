@@ -11,9 +11,9 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Options;
 using Microsoft.Omex.Extensions.Abstractions;
+using Microsoft.Omex.Extensions.Abstractions.Accessors;
 using Microsoft.Omex.Extensions.Testing.Helpers;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using Moq;
 
 namespace Microsoft.Omex.Extensions.Diagnostics.HealthChecks.UnitTests
 {
@@ -44,7 +44,7 @@ namespace Microsoft.Omex.Extensions.Diagnostics.HealthChecks.UnitTests
 			IHealthCheck check = new MockCheck();
 
 			IServiceProvider provider = new ServiceCollection()
-				.AddSingleton(new Mock<IAccessor<IServicePartition>>().Object)
+				.AddSingleton<IAccessor<IServicePartition>>(new Accessor<IServicePartition>())
 				.AddServiceFabricHealthChecks()
 				.AddCheck(checkName, check)
 				.Services

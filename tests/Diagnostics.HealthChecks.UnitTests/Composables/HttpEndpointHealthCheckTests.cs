@@ -9,7 +9,6 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Omex.Extensions.Diagnostics.HealthChecks.Composables;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using Moq;
 
 namespace Microsoft.Omex.Extensions.Diagnostics.HealthChecks.UnitTests.Composables;
 
@@ -30,10 +29,10 @@ public class HttpEndpointHealthCheckTests
 	{
 		HttpRequestMessage request = HealthCheckTestHelpers.GetHttpRequestMessageMock();
 		HttpResponseMessage response = HealthCheckTestHelpers.GetHttpResponseMessageMock(responseStatusCode, string.Empty);
-		Mock<IHttpClientFactory> httpClientFactoryMock = HealthCheckTestHelpers.GetHttpClientFactoryMock(response);
+		IHttpClientFactory httpClientFactory = HealthCheckTestHelpers.CreateHttpClientFactory(response);
 
 		HealthChecks.Composables.HttpEndpointHealthCheck healthCheck = new(
-			httpClientFactoryMock.Object,
+			httpClientFactory,
 			() => request,
 			(ctx, r, _) => HealthCheckComposablesExtensions.CheckResponseStatusCodeAsync(ctx, r),
 			s_activitySource);
@@ -61,11 +60,11 @@ public class HttpEndpointHealthCheckTests
 	{
 		HttpRequestMessage request = HealthCheckTestHelpers.GetHttpRequestMessageMock();
 		HttpResponseMessage response = HealthCheckTestHelpers.GetHttpResponseMessageMock(responseStatusCode, string.Empty);
-		Mock<IHttpClientFactory> httpClientFactoryMock = HealthCheckTestHelpers.GetHttpClientFactoryMock(response);
+		IHttpClientFactory httpClientFactory = HealthCheckTestHelpers.CreateHttpClientFactory(response);
 		HealthCheckParameters parameters = new();
 
 		HealthChecks.Composables.HttpEndpointHealthCheck healthCheck = new(
-			httpClientFactoryMock.Object,
+			httpClientFactory,
 			() => request,
 			(ctx, r, _) => HealthCheckComposablesExtensions.CheckResponseStatusCodeAsync(ctx, r, allowedStatusCodes),
 			s_activitySource);
@@ -89,10 +88,10 @@ public class HttpEndpointHealthCheckTests
 	{
 		HttpRequestMessage request = HealthCheckTestHelpers.GetHttpRequestMessageMock();
 		HttpResponseMessage response = HealthCheckTestHelpers.GetHttpResponseMessageMock(HttpStatusCode.OK, responseBody);
-		Mock<IHttpClientFactory> httpClientFactoryMock = HealthCheckTestHelpers.GetHttpClientFactoryMock(response);
+		IHttpClientFactory httpClientFactory = HealthCheckTestHelpers.CreateHttpClientFactory(response);
 
 		HealthChecks.Composables.HttpEndpointHealthCheck healthCheck = new(
-			httpClientFactoryMock.Object,
+			httpClientFactory,
 			() => request,
 			new CustomHealthCheckResponseChecker(expectedBody).CheckResponseAsync,
 			s_activitySource);

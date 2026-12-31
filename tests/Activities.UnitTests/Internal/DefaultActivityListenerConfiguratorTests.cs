@@ -4,7 +4,6 @@
 using System.Diagnostics;
 using Microsoft.Extensions.Options;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using Moq;
 
 namespace Microsoft.Omex.Extensions.Activities.UnitTests
 {
@@ -16,12 +15,12 @@ namespace Microsoft.Omex.Extensions.Activities.UnitTests
 		[DataRow(false, ActivitySamplingResult.None, ActivitySamplingResult.AllData)]
 		public void AddOmexActivitySource_ActivityCreationEnabled(bool shouldListen, ActivitySamplingResult sample, ActivitySamplingResult sampleUsingParent)
 		{
-			IOptionsMonitor<OmexActivityListenerOptions> optionsMock = CreateOptionsMonitor();
-			optionsMock.CurrentValue.ShouldListenTo = shouldListen;
-			optionsMock.CurrentValue.Sample = sample;
-			optionsMock.CurrentValue.SampleUsingParentId = sampleUsingParent;
+			using OptionsMonitor<OmexActivityListenerOptions> optionsMonitor = CreateOptionsMonitor();
+			optionsMonitor.CurrentValue.ShouldListenTo = shouldListen;
+			optionsMonitor.CurrentValue.Sample = sample;
+			optionsMonitor.CurrentValue.SampleUsingParentId = sampleUsingParent;
 
-			IActivityListenerConfigurator configurator = new DefaultActivityListenerConfigurator(optionsMock);
+			IActivityListenerConfigurator configurator = new DefaultActivityListenerConfigurator(optionsMonitor);
 
 			ActivityCreationOptions<ActivityContext> sampleContext = new();
 			ActivityCreationOptions<string> sampleUsingParentContext = new();
@@ -31,13 +30,7 @@ namespace Microsoft.Omex.Extensions.Activities.UnitTests
 			Assert.AreEqual(sampleUsingParent, configurator.SampleUsingParentId(ref sampleUsingParentContext));
 		}
 
-		internal static IOptionsMonitor<OmexActivityListenerOptions> CreateOptionsMonitor()
-		{
-			OmexActivityListenerOptions options = new();
-			Mock<IOptionsMonitor<OmexActivityListenerOptions>> optionsMock = new();
-			optionsMock.Setup(m => m.CurrentValue).Returns(options);
-
-			return optionsMock.Object;
-		}
+		internal static OptionsMonitor<OmexActivityListenerOptions> CreateOptionsMonitor() =>
+			new(new OptionsFactory<OmexActivityListenerOptions>([], []), [], new OptionsCache<OmexActivityListenerOptions>());
 	}
 }

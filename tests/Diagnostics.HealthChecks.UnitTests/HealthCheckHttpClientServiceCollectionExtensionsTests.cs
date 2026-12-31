@@ -10,11 +10,11 @@ using System.Net.NetworkInformation;
 using System.Net.Security;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Hosting.Internal;
 using Microsoft.Extensions.Http;
 using Microsoft.Extensions.Options;
 using Microsoft.Omex.Extensions.Testing.Helpers;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using Moq;
 
 namespace Microsoft.Omex.Extensions.Diagnostics.HealthChecks.UnitTests
 {
@@ -182,9 +182,7 @@ namespace Microsoft.Omex.Extensions.Diagnostics.HealthChecks.UnitTests
 
 			if (environmentName != null)
 			{
-				Mock<IHostEnvironment> environmentMock = new();
-				environmentMock.SetupGet(e => e.EnvironmentName).Returns(environmentName);
-				services.AddSingleton(environmentMock.Object);
+				services.AddSingleton<IHostEnvironment>(new HostingEnvironment { EnvironmentName = environmentName });
 			}
 
 			if (serviceFabricPublisher == true)

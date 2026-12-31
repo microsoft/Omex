@@ -13,7 +13,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Omex.Extensions.Diagnostics.HealthChecks.AspNetCore;
 using Microsoft.Omex.Extensions.Diagnostics.HealthChecks.UnitTests.Composables;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using Moq;
 
 namespace Microsoft.OMEX.ClusterDiagnostics.Service.Tests.HealthChecks;
 
@@ -39,13 +38,13 @@ public class HealthzEndpointHealthCheckTests
 			"healthz");
 
 		HealthCheckTestHelpers.SetLocalServiceInfo();
-		Mock<IHttpClientFactory> clientFactory = HealthCheckTestHelpers.GetHttpClientFactoryMock(
+		IHttpClientFactory clientFactory = HealthCheckTestHelpers.CreateHttpClientFactory(
 			HealthCheckTestHelpers.GetHttpResponseMessageMock(returnedStatusCode, message: string.Empty));
 
 		ActivitySource activitySourceMock = new(nameof(EndpointLivenessHealthCheck));
 
 		IHealthCheck healthCheck = new EndpointLivenessHealthCheck(
-			clientFactory.Object,
+			clientFactory,
 			activitySourceMock,
 			GetLogger<EndpointLivenessHealthCheck>(),
 			healthCheckParameters);
@@ -75,13 +74,13 @@ public class HealthzEndpointHealthCheckTests
 			expectedStatusCode);
 
 		HealthCheckTestHelpers.SetLocalServiceInfo();
-		Mock<IHttpClientFactory> clientFactory = HealthCheckTestHelpers.GetHttpClientFactoryMock(
+		IHttpClientFactory clientFactory = HealthCheckTestHelpers.CreateHttpClientFactory(
 			HealthCheckTestHelpers.GetHttpResponseMessageMock(returnedStatusCode, message: string.Empty));
 
 		ActivitySource activitySourceMock = new(nameof(EndpointLivenessHealthCheck));
 
 		EndpointLivenessHealthCheck healthCheck = new(
-			clientFactory.Object,
+			clientFactory,
 			activitySourceMock,
 			GetLogger<EndpointLivenessHealthCheck>(),
 			healthCheckParameters);
@@ -110,14 +109,14 @@ public class HealthzEndpointHealthCheckTests
 			"healthz");
 
 		HealthCheckTestHelpers.SetLocalServiceInfo();
-		Mock<IHttpClientFactory> clientFactory = HealthCheckTestHelpers.GetHttpClientFactoryMock(
+		IHttpClientFactory clientFactory = HealthCheckTestHelpers.CreateHttpClientFactory(
 			HealthCheckTestHelpers.GetHttpResponseMessageMock(returnedStatusCode, message: string.Empty),
 			shouldThrowException: true);
 
 		ActivitySource activitySourceMock = new(nameof(EndpointLivenessHealthCheck));
 
 		IHealthCheck healthCheck = new EndpointLivenessHealthCheck(
-			clientFactory.Object,
+			clientFactory,
 			activitySourceMock,
 			GetLogger<EndpointLivenessHealthCheck>(),
 			healthCheckParameters);
@@ -145,7 +144,7 @@ public class HealthzEndpointHealthCheckTests
 			"healthz");
 
 		HealthCheckTestHelpers.SetLocalServiceInfo();
-		Mock<IHttpClientFactory> httpOnlyClientFactory = HealthCheckTestHelpers.GetHttpClientFactoryMock(
+		IHttpClientFactory httpOnlyClientFactory = HealthCheckTestHelpers.CreateHttpClientFactory(
 			HealthCheckTestHelpers.GetHttpResponseMessageMock(HttpStatusCode.OK, "Response is OK."),
 			shouldThrowException: false,
 			requestMatch: request => request.RequestUri?.Scheme == Uri.UriSchemeHttp);
@@ -153,7 +152,7 @@ public class HealthzEndpointHealthCheckTests
 		ActivitySource activitySourceMock = new(nameof(EndpointLivenessHealthCheck));
 
 		IHealthCheck healthCheck = new EndpointLivenessHealthCheck(
-			httpOnlyClientFactory.Object,
+			httpOnlyClientFactory,
 			activitySourceMock,
 			GetLogger<EndpointLivenessHealthCheck>(),
 			healthCheckParameters);
@@ -176,7 +175,7 @@ public class HealthzEndpointHealthCheckTests
 			"healthz");
 
 		HealthCheckTestHelpers.SetLocalServiceInfo();
-		Mock<IHttpClientFactory> httpOnlyClientFactory = HealthCheckTestHelpers.GetHttpClientFactoryMock(
+		IHttpClientFactory httpOnlyClientFactory = HealthCheckTestHelpers.CreateHttpClientFactory(
 			HealthCheckTestHelpers.GetHttpResponseMessageMock(HttpStatusCode.OK, "Response is OK."),
 			shouldThrowException: false,
 			requestMatch: request => request.RequestUri?.Scheme == Uri.UriSchemeHttps);
@@ -184,7 +183,7 @@ public class HealthzEndpointHealthCheckTests
 		ActivitySource activitySourceMock = new(nameof(EndpointLivenessHealthCheck));
 
 		IHealthCheck healthCheck = new EndpointLivenessHealthCheck(
-			httpOnlyClientFactory.Object,
+			httpOnlyClientFactory,
 			activitySourceMock,
 			GetLogger<EndpointLivenessHealthCheck>(),
 			healthCheckParameters);
@@ -208,7 +207,7 @@ public class HealthzEndpointHealthCheckTests
 			uriScheme: Uri.UriSchemeHttps);
 
 		HealthCheckTestHelpers.SetLocalServiceInfo();
-		Mock<IHttpClientFactory> httpOnlyClientFactory = HealthCheckTestHelpers.GetHttpClientFactoryMock(
+		IHttpClientFactory httpOnlyClientFactory = HealthCheckTestHelpers.CreateHttpClientFactory(
 			HealthCheckTestHelpers.GetHttpResponseMessageMock(HttpStatusCode.OK, "Response is OK."),
 			shouldThrowException: false,
 			requestMatch: request => request.RequestUri?.Scheme == Uri.UriSchemeHttps);
@@ -216,7 +215,7 @@ public class HealthzEndpointHealthCheckTests
 		ActivitySource activitySourceMock = new(nameof(EndpointLivenessHealthCheck));
 
 		IHealthCheck healthCheck = new EndpointLivenessHealthCheck(
-			httpOnlyClientFactory.Object,
+			httpOnlyClientFactory,
 			activitySourceMock,
 			GetLogger<EndpointLivenessHealthCheck>(),
 			healthCheckParameters);
@@ -241,7 +240,7 @@ public class HealthzEndpointHealthCheckTests
 			Uri.UriSchemeHttps);
 
 		HealthCheckTestHelpers.SetLocalServiceInfo();
-		Mock<IHttpClientFactory> httpOnlyClientFactory = HealthCheckTestHelpers.GetHttpClientFactoryMock(
+		IHttpClientFactory httpOnlyClientFactory = HealthCheckTestHelpers.CreateHttpClientFactory(
 			HealthCheckTestHelpers.GetHttpResponseMessageMock(HttpStatusCode.OK, "Response is OK."),
 			shouldThrowException: true,
 			requestMatch: request => request.RequestUri?.Scheme == Uri.UriSchemeHttp);
@@ -249,7 +248,7 @@ public class HealthzEndpointHealthCheckTests
 		ActivitySource activitySourceMock = new(nameof(EndpointLivenessHealthCheck));
 
 		IHealthCheck healthCheck = new EndpointLivenessHealthCheck(
-			httpOnlyClientFactory.Object,
+			httpOnlyClientFactory,
 			activitySourceMock,
 			GetLogger<EndpointLivenessHealthCheck>(),
 			healthCheckParameters);

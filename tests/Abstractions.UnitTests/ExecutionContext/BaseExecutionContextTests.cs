@@ -3,10 +3,10 @@
 
 using System;
 using System.Net;
+using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Omex.Extensions.Abstractions.ExecutionContext;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using Moq;
 
 namespace Microsoft.Omex.Extensions.Hosting.Services.UnitTests
 {
@@ -34,10 +34,7 @@ namespace Microsoft.Omex.Extensions.Hosting.Services.UnitTests
 			Environment.SetEnvironmentVariable(BaseExecutionContext.NodeNameVariableName, nodeName);
 			Environment.SetEnvironmentVariable(BaseExecutionContext.NodeIPOrFQDNVariableName, nodeIPOrFQDN.ToString());
 
-			Mock<IHostEnvironment> enviromentMock = new();
-			enviromentMock.SetupGet(e => e.EnvironmentName).Returns(enviroment);
-
-			IExecutionContext info = new BaseExecutionContext(enviromentMock.Object);
+			IExecutionContext info = new BaseExecutionContext(new TestHostEnvironment { EnvironmentName = enviroment });
 
 			Assert.AreEqual(clusterName, info.Cluster);
 			Assert.AreEqual(regionName, info.RegionName);
@@ -51,6 +48,14 @@ namespace Microsoft.Omex.Extensions.Hosting.Services.UnitTests
 			Assert.AreEqual(nodeName, info.NodeName);
 			StringAssert.Contains(info.MachineId, nodeName);
 			Assert.AreEqual(nodeIPOrFQDN, info.ClusterIpAddress);
+		}
+
+		private sealed class TestHostEnvironment : IHostEnvironment
+		{
+			public string EnvironmentName { get; set; } = string.Empty;
+			public string ApplicationName { get; set; } = string.Empty;
+			public string ContentRootPath { get; set; } = string.Empty;
+			public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
 		}
 	}
 }

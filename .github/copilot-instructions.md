@@ -125,7 +125,7 @@ Critical settings in `Directory.Build.props`:
 
 - Nullable reference types enabled (`<Nullable>enable</Nullable>`)
 - Treat warnings as errors (`<TreatWarningsAsErrors>true</TreatWarningsAsErrors>`)
-- Automatic `InternalsVisibleTo` for unit test assemblies and Moq
+- Automatic `InternalsVisibleTo` for unit test assemblies
 - Source linking for debugging with path mapping for build location independence
 
 ### Testing Conventions
@@ -134,7 +134,7 @@ Critical settings in `Directory.Build.props`:
 - MSTest framework with `[TestClass]` and `[TestMethod]` attributes
 - Use `[DataRow]` for parameterized tests extensively
 - Test naming: `MethodName_WhenCondition_ExpectedResult`
-- Mock with Moq (pinned to version 4.20.72)
+- Prefer concrete framework objects or small, test-specific fakes with MSTest assertions
 - Shared testing utilities in `Testing.Helpers` project
 
 Example test structure:

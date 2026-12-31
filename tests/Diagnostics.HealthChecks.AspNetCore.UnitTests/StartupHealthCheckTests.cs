@@ -9,7 +9,6 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Omex.Extensions.Diagnostics.HealthChecks.Composables;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using Moq;
 
 namespace Microsoft.Omex.Extensions.Diagnostics.HealthChecks.UnitTests.Composables;
 
@@ -26,12 +25,9 @@ public class StartupHealthCheckTests
 	[DataRow(HealthStatus.Degraded)]
 	public async Task StartupHealthCheck_ShouldReturnGivenState_WhenHealthCheckHasGivenStatus(HealthStatus healthStatus)
 	{
-		IMemoryCache memoryCacheMock = new MemoryCache(new MemoryCacheOptions());
-		Mock<IHealthCheck> healthCheckMock = new();
-		healthCheckMock.Setup(hc => hc.CheckHealthAsync(It.IsAny<HealthCheckContext>(), It.IsAny<CancellationToken>()))
-			.ReturnsAsync(new HealthCheckResult(healthStatus));
-
-		StartupHealthCheck monitorHealthCheck = new(healthCheckMock.Object, memoryCacheMock);
+		using IMemoryCache memoryCache = new MemoryCache(new MemoryCacheOptions());
+		IHealthCheck healthCheck = HealthCheckTestHelpers.CreateFixedHealthCheck(healthStatus);
+		StartupHealthCheck monitorHealthCheck = new(healthCheck, memoryCache);
 
 		CancellationTokenSource source = new();
 
@@ -47,9 +43,9 @@ public class StartupHealthCheckTests
 	{
 		IHealthCheck wrappedHealthCheck = new FailingThreeTimeHealthCheck();
 
-		IMemoryCache memoryCacheMock = new MemoryCache(new MemoryCacheOptions());
+		using IMemoryCache memoryCache = new MemoryCache(new MemoryCacheOptions());
 		CancellationTokenSource source = new();
-		StartupHealthCheck healthCheck = new(wrappedHealthCheck, memoryCacheMock);
+		StartupHealthCheck healthCheck = new(wrappedHealthCheck, memoryCache);
 
 		for (int i = 0; i < 3; i++)
 		{

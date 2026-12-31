@@ -11,8 +11,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Omex.Extensions.Diagnostics.HealthChecks.UnitTests.Composables;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using Moq;
 
 namespace Microsoft.Omex.Extensions.Diagnostics.HealthChecks.UnitTests
 {
@@ -36,7 +36,7 @@ namespace Microsoft.Omex.Extensions.Diagnostics.HealthChecks.UnitTests
 				expectedStatus: status,
 				reportData: reportData);
 
-			(MockClient _, HealthCheckResult result) = await RunHealthCheckAsync(parameters, response);
+			HealthCheckResult result = await RunHealthCheckAsync(parameters, response);
 
 			Assert.AreEqual(HealthStatus.Healthy, result.Status,
 				FormattableString.Invariant($"Should return {HealthStatus.Healthy} for expected status"));
@@ -61,7 +61,7 @@ namespace Microsoft.Omex.Extensions.Diagnostics.HealthChecks.UnitTests
 				expectedStatus: HttpStatusCode.NotFound,
 				reportData: reportData);
 
-			(MockClient _, HealthCheckResult result) = await RunHealthCheckAsync(parameters, response);
+			HealthCheckResult result = await RunHealthCheckAsync(parameters, response);
 
 			Assert.AreEqual(HealthStatus.Unhealthy, result.Status,
 				FormattableString.Invariant($"Should return {HealthStatus.Unhealthy} for wrong status"));
@@ -86,7 +86,7 @@ namespace Microsoft.Omex.Extensions.Diagnostics.HealthChecks.UnitTests
 				expectedStatus: HttpStatusCode.NotFound,
 				reportData: reportData);
 
-			(MockClient _, HealthCheckResult result) = await RunHealthCheckAsync(parameters, response, failureStatus: HealthStatus.Degraded);
+			HealthCheckResult result = await RunHealthCheckAsync(parameters, response, failureStatus: HealthStatus.Degraded);
 
 			Assert.AreEqual(HealthStatus.Degraded, result.Status,
 				FormattableString.Invariant($"Should return {HealthStatus.Unhealthy} for wrong status"));
@@ -121,7 +121,7 @@ namespace Microsoft.Omex.Extensions.Diagnostics.HealthChecks.UnitTests
 				},
 				reportData: reportData);
 
-			(MockClient _, HealthCheckResult result) = await RunHealthCheckAsync(parameters, expectedResponse);
+			HealthCheckResult result = await RunHealthCheckAsync(parameters, expectedResponse);
 
 			Assert.AreEqual(expectedResult, result, "Should return overridden result");
 			Assert.AreEqual(expectedResponse, actualResponce, "Should provide proper HttpResponse to function");
@@ -131,45 +131,28 @@ namespace Microsoft.Omex.Extensions.Diagnostics.HealthChecks.UnitTests
 		}
 
 		[Obsolete("The health check implementation based on AbstractHealthCheck is obsolete.")]
-		private async Task<(MockClient, HealthCheckResult)> RunHealthCheckAsync(
+		private async Task<HealthCheckResult> RunHealthCheckAsync(
 			HttpHealthCheckParameters parameters, HttpResponseMessage response, HealthStatus failureStatus = HealthStatus.Unhealthy)
 		{
-			Mock<IHttpClientFactory> factoryMock = new();
-			MockClient clientMock = new(response);
-
-			factoryMock.Setup(f => f.CreateClient(HealthCheckConstants.HttpClientLogicalName))
-				.Returns(clientMock);
+			using HttpClient client = new FixedResponseHttpClient(response);
+			TestHttpClientFactory factory = new(client, HealthCheckConstants.HttpClientLogicalName);
 
 			HttpEndpointHealthCheck healthCheck = new(
 				parameters,
-				factoryMock.Object,
+				factory,
 				new NullLogger<HttpEndpointHealthCheck>(),
 				new ActivitySource("Test"));
 
 			HealthCheckContext checkContext = HealthCheckContextHelper.CreateCheckContext();
 			checkContext.Registration.FailureStatus = failureStatus;
 
-			HealthCheckResult result = await healthCheck.CheckHealthAsync(checkContext);
-
-			return (clientMock, result);
+			return await healthCheck.CheckHealthAsync(checkContext);
 		}
 
-		public class MockClient : HttpClient
+		private sealed class FixedResponseHttpClient(HttpResponseMessage response) : HttpClient
 		{
-			private readonly HttpResponseMessage m_responseMessage;
-
-			public MockClient(HttpResponseMessage responseMessage) => m_responseMessage = responseMessage;
-
-			public HttpRequestMessage? Request { get; private set; }
-
-			public CancellationToken CancellationToken { get; private set; }
-
-			public override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-			{
-				Request = request;
-				CancellationToken = cancellationToken;
-				return Task.FromResult(m_responseMessage);
-			}
+			public override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+				Task.FromResult(response);
 		}
 	}
 }

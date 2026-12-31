@@ -6,7 +6,6 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Omex.Extensions.Diagnostics.HealthChecks.Composables;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using Moq;
 
 namespace Microsoft.Omex.Extensions.Diagnostics.HealthChecks.UnitTests.Composables
 {
@@ -16,8 +15,8 @@ namespace Microsoft.Omex.Extensions.Diagnostics.HealthChecks.UnitTests.Composabl
 		[TestMethod]
 		public async Task CheckResponseStatusCodeAsync_ReturnsHealthy_WhenResponseIsHealthy()
 		{
-			Mock<IHealthCheck> mockedHealthCheck = new();
-			HealthCheckContext context = HealthCheckTestHelpers.GetHealthCheckContext(mockedHealthCheck.Object);
+			HealthCheckContext context = HealthCheckTestHelpers.GetHealthCheckContext(
+				HealthCheckTestHelpers.CreateFixedHealthCheck(HealthStatus.Healthy));
 			HttpResponseMessage response = new(HttpStatusCode.OK);
 
 			HealthCheckResult result = await HealthCheckComposablesExtensions.CheckResponseStatusCodeAsync(context, response);
@@ -30,9 +29,9 @@ namespace Microsoft.Omex.Extensions.Diagnostics.HealthChecks.UnitTests.Composabl
 		[DataRow(HealthStatus.Degraded)]
 		public async Task CheckResponseStatusCodeAsync_ReturnsHealthy_WhenStatusCodeIsAmongSpecifiedOnes(HealthStatus faultStatus)
 		{
-			Mock<IHealthCheck> mockedHealthCheck = new();
 			HttpStatusCode[] allowedStatusCodes = [HttpStatusCode.OK, HttpStatusCode.BadRequest];
-			HealthCheckContext context = HealthCheckTestHelpers.GetHealthCheckContext(mockedHealthCheck.Object, faultStatus);
+			HealthCheckContext context = HealthCheckTestHelpers.GetHealthCheckContext(
+				HealthCheckTestHelpers.CreateFixedHealthCheck(HealthStatus.Healthy), faultStatus);
 			HttpResponseMessage response1 = new(HttpStatusCode.OK);
 			HttpResponseMessage response2 = new(HttpStatusCode.BadRequest);
 			HttpResponseMessage response3 = new(HttpStatusCode.InternalServerError);
@@ -59,8 +58,8 @@ namespace Microsoft.Omex.Extensions.Diagnostics.HealthChecks.UnitTests.Composabl
 			HttpStatusCode responseStatusCode,
 			HealthStatus registeredHealthStatus)
 		{
-			Mock<IHealthCheck> mockedHealthCheck = new();
-			HealthCheckContext context = HealthCheckTestHelpers.GetHealthCheckContext(mockedHealthCheck.Object, registeredHealthStatus);
+			HealthCheckContext context = HealthCheckTestHelpers.GetHealthCheckContext(
+				HealthCheckTestHelpers.CreateFixedHealthCheck(HealthStatus.Healthy), registeredHealthStatus);
 			HttpResponseMessage response = new(responseStatusCode);
 
 			HealthCheckResult result = await HealthCheckComposablesExtensions.CheckResponseStatusCodeAsync(context, response);

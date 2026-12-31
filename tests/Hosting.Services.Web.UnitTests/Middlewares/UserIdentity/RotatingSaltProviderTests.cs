@@ -7,7 +7,6 @@ using Microsoft.Extensions.Internal;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Omex.Extensions.Hosting.Services.Web.Middlewares;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using Moq;
 
 namespace Microsoft.Omex.Extensions.Hosting.Services.Web.UnitTests
 {
@@ -17,26 +16,20 @@ namespace Microsoft.Omex.Extensions.Hosting.Services.Web.UnitTests
 		[TestMethod]
 		public void GetSalt_RotatesEarlierThen48Hours()
 		{
-			Mock<ISystemClock> systemClock = new();
-			systemClock
-				.SetupGet(c => c.UtcNow)
-				.Returns(DateTimeOffset.Now);
+			DateTimeOffset initialTime = new(2025, 1, 1, 0, 0, 0, TimeSpan.Zero);
+			TestClock systemClock = new() { UtcNow = initialTime };
 
-			ISaltProvider provider = new RotatingSaltProvider(systemClock.Object, new NullLogger<RotatingSaltProvider>());
+			using ISaltProvider provider = new RotatingSaltProvider(systemClock, new NullLogger<RotatingSaltProvider>());
 
-			byte[] intialSalt = provider.GetSalt().ToArray();
+			byte[] initialSalt = provider.GetSalt().ToArray();
 
-			systemClock
-				.SetupGet(c => c.UtcNow)
-				.Returns(DateTimeOffset.Now.AddHours(20));
+			systemClock.UtcNow = initialTime.AddHours(20);
 
-			CollectionAssert.AreEqual(intialSalt, provider.GetSalt().ToArray());
+			CollectionAssert.AreEqual(initialSalt, provider.GetSalt().ToArray());
 
-			systemClock
-				.SetupGet(c => c.UtcNow)
-				.Returns(DateTimeOffset.Now.AddHours(47));
+			systemClock.UtcNow = initialTime.AddHours(47);
 
-			CollectionAssert.AreNotEqual(intialSalt, provider.GetSalt().ToArray());
+			CollectionAssert.AreNotEqual(initialSalt, provider.GetSalt().ToArray());
 		}
 
 		[TestMethod]
@@ -55,6 +48,11 @@ namespace Microsoft.Omex.Extensions.Hosting.Services.Web.UnitTests
 			{
 				CollectionAssert.AreEqual(sample, salt);
 			}
+		}
+
+		private sealed class TestClock : ISystemClock
+		{
+			public DateTimeOffset UtcNow { get; set; }
 		}
 	}
 }

@@ -5,32 +5,27 @@ namespace Microsoft.Omex.Extensions.FeatureManagement.UnitTests.Filters;
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.FeatureManagement;
 using Microsoft.Omex.Extensions.FeatureManagement;
 using Microsoft.Omex.Extensions.FeatureManagement.Filters;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using Moq;
 
 [TestClass]
 public sealed class ParentFilterTests
 {
 	private const string TestFeatureName = "TestFeature";
 	private const string ParentFeatureName = "ParentFeature";
-	private readonly Mock<ILogger<ParentFilter>> m_loggerMock;
-	private readonly Mock<IServiceProvider> m_serviceProviderMock;
-	private readonly Mock<IExtendedFeatureManager> m_extendedFeatureManagerMock;
-	private readonly ParentFilter m_filter;
+	private readonly RecordingLogger<ParentFilter> m_logger = new();
+	private readonly TestFeatureManager m_extendedFeatureManager = new();
 	private readonly FeatureFilterEvaluationContext m_context;
 
 	public ParentFilterTests()
 	{
-		m_loggerMock = new();
-		m_serviceProviderMock = new();
-		m_extendedFeatureManagerMock = new();
-		m_filter = new(m_loggerMock.Object, m_serviceProviderMock.Object);
 		m_context = new()
 		{
 			FeatureName = TestFeatureName,
@@ -44,8 +39,8 @@ public sealed class ParentFilterTests
 	public async Task EvaluateAsync_WhenExtendedFeatureManagerCannotBeResolved_ReturnsFalse()
 	{
 		// ARRANGE
-		m_serviceProviderMock.Setup(sp => sp.GetService(typeof(IExtendedFeatureManager)))
-			.Returns((object?)null);
+		using ServiceProvider provider = new ServiceCollection().BuildServiceProvider();
+		ParentFilter filter = new(m_logger, provider);
 
 		Dictionary<string, string?> configValues = new()
 		{
@@ -59,20 +54,20 @@ public sealed class ParentFilterTests
 		m_context.Parameters = configuration;
 
 		// ACT
-		bool result = await m_filter.EvaluateAsync(m_context);
+		bool result = await filter.EvaluateAsync(m_context);
 
 		// ASSERT
 		Assert.IsFalse(result);
 		VerifyErrorLogging();
-		m_extendedFeatureManagerMock.Verify(m => m.IsEnabledAsync(It.IsAny<string>()), Times.Never);
+		Assert.IsEmpty(m_extendedFeatureManager.EnabledCalls);
 	}
 
 	[TestMethod]
 	public async Task EvaluateAsync_WhenFeatureNameIsNull_ReturnsFalse()
 	{
 		// ARRANGE
-		m_serviceProviderMock.Setup(sp => sp.GetService(typeof(IExtendedFeatureManager)))
-			.Returns(m_extendedFeatureManagerMock.Object);
+		using ServiceProvider provider = CreateServiceProvider();
+		ParentFilter filter = new(m_logger, provider);
 
 		Dictionary<string, string?> configValues = new()
 		{
@@ -86,11 +81,11 @@ public sealed class ParentFilterTests
 		m_context.Parameters = configuration;
 
 		// ACT
-		bool result = await m_filter.EvaluateAsync(m_context);
+		bool result = await filter.EvaluateAsync(m_context);
 
 		// ASSERT
 		Assert.IsFalse(result);
-		m_extendedFeatureManagerMock.Verify(m => m.IsEnabledAsync(It.IsAny<string>()), Times.Never);
+		Assert.IsEmpty(m_extendedFeatureManager.EnabledCalls);
 	}
 
 	[TestMethod]
@@ -101,8 +96,8 @@ public sealed class ParentFilterTests
 	public async Task EvaluateAsync_WhenFeatureNameIsEmptyOrWhiteSpace_ReturnsFalse(string featureNameValue)
 	{
 		// ARRANGE
-		m_serviceProviderMock.Setup(sp => sp.GetService(typeof(IExtendedFeatureManager)))
-			.Returns(m_extendedFeatureManagerMock.Object);
+		using ServiceProvider provider = CreateServiceProvider();
+		ParentFilter filter = new(m_logger, provider);
 
 		Dictionary<string, string?> configValues = new()
 		{
@@ -116,19 +111,19 @@ public sealed class ParentFilterTests
 		m_context.Parameters = configuration;
 
 		// ACT
-		bool result = await m_filter.EvaluateAsync(m_context);
+		bool result = await filter.EvaluateAsync(m_context);
 
 		// ASSERT
 		Assert.IsFalse(result);
-		m_extendedFeatureManagerMock.Verify(m => m.IsEnabledAsync(It.IsAny<string>()), Times.Never);
+		Assert.IsEmpty(m_extendedFeatureManager.EnabledCalls);
 	}
 
 	[TestMethod]
 	public async Task EvaluateAsync_WhenParentFeatureIsEnabled_ReturnsTrue()
 	{
 		// ARRANGE
-		m_serviceProviderMock.Setup(sp => sp.GetService(typeof(IExtendedFeatureManager)))
-			.Returns(m_extendedFeatureManagerMock.Object);
+		using ServiceProvider provider = CreateServiceProvider();
+		ParentFilter filter = new(m_logger, provider);
 
 		Dictionary<string, string?> configValues = new()
 		{
@@ -141,23 +136,22 @@ public sealed class ParentFilterTests
 
 		m_context.Parameters = configuration;
 
-		m_extendedFeatureManagerMock.Setup(m => m.IsEnabledAsync(ParentFeatureName))
-			.ReturnsAsync(true);
+		m_extendedFeatureManager.FeatureResults[ParentFeatureName] = Task.FromResult(true);
 
 		// ACT
-		bool result = await m_filter.EvaluateAsync(m_context);
+		bool result = await filter.EvaluateAsync(m_context);
 
 		// ASSERT
 		Assert.IsTrue(result);
-		m_extendedFeatureManagerMock.Verify(m => m.IsEnabledAsync(ParentFeatureName), Times.Once);
+		CollectionAssert.AreEqual(new[] { ParentFeatureName }, m_extendedFeatureManager.EnabledCalls);
 	}
 
 	[TestMethod]
 	public async Task EvaluateAsync_WhenParentFeatureIsDisabled_ReturnsFalse()
 	{
 		// ARRANGE
-		m_serviceProviderMock.Setup(sp => sp.GetService(typeof(IExtendedFeatureManager)))
-			.Returns(m_extendedFeatureManagerMock.Object);
+		using ServiceProvider provider = CreateServiceProvider();
+		ParentFilter filter = new(m_logger, provider);
 
 		Dictionary<string, string?> configValues = new()
 		{
@@ -170,41 +164,40 @@ public sealed class ParentFilterTests
 
 		m_context.Parameters = configuration;
 
-		m_extendedFeatureManagerMock.Setup(m => m.IsEnabledAsync(ParentFeatureName))
-			.ReturnsAsync(false);
+		m_extendedFeatureManager.FeatureResults[ParentFeatureName] = Task.FromResult(false);
 
 		// ACT
-		bool result = await m_filter.EvaluateAsync(m_context);
+		bool result = await filter.EvaluateAsync(m_context);
 
 		// ASSERT
 		Assert.IsFalse(result);
-		m_extendedFeatureManagerMock.Verify(m => m.IsEnabledAsync(ParentFeatureName), Times.Once);
+		CollectionAssert.AreEqual(new[] { ParentFeatureName }, m_extendedFeatureManager.EnabledCalls);
 	}
 
 	[TestMethod]
 	public async Task EvaluateAsync_WhenEmptyConfiguration_ReturnsFalse()
 	{
 		// ARRANGE
-		m_serviceProviderMock.Setup(sp => sp.GetService(typeof(IExtendedFeatureManager)))
-			.Returns(m_extendedFeatureManagerMock.Object);
+		using ServiceProvider provider = CreateServiceProvider();
+		ParentFilter filter = new(m_logger, provider);
 
 		IConfiguration configuration = new ConfigurationBuilder().Build();
 		m_context.Parameters = configuration;
 
 		// ACT
-		bool result = await m_filter.EvaluateAsync(m_context);
+		bool result = await filter.EvaluateAsync(m_context);
 
 		// ASSERT
 		Assert.IsFalse(result);
-		m_extendedFeatureManagerMock.Verify(m => m.IsEnabledAsync(It.IsAny<string>()), Times.Never);
+		Assert.IsEmpty(m_extendedFeatureManager.EnabledCalls);
 	}
 
 	[TestMethod]
 	public async Task EvaluateAsync_WhenParentFeatureThrowsException_ExceptionPropagates()
 	{
 		// ARRANGE
-		m_serviceProviderMock.Setup(sp => sp.GetService(typeof(IExtendedFeatureManager)))
-			.Returns(m_extendedFeatureManagerMock.Object);
+		using ServiceProvider provider = CreateServiceProvider();
+		ParentFilter filter = new(m_logger, provider);
 
 		Dictionary<string, string?> configValues = new()
 		{
@@ -217,27 +210,23 @@ public sealed class ParentFilterTests
 
 		m_context.Parameters = configuration;
 
-		m_extendedFeatureManagerMock.Setup(m => m.IsEnabledAsync(ParentFeatureName))
-			.ThrowsAsync(new InvalidOperationException("Test exception"));
+		m_extendedFeatureManager.FeatureResults[ParentFeatureName] = Task.FromException<bool>(new InvalidOperationException("Test exception"));
 
 		// ACT
-		async Task function() => await m_filter.EvaluateAsync(m_context);
+		async Task function() => await filter.EvaluateAsync(m_context);
 
 		// ASSERT
 		InvalidOperationException exception = await Assert.ThrowsAsync<InvalidOperationException>(function);
 		Assert.AreEqual("Test exception", exception.Message);
-		m_extendedFeatureManagerMock.Verify(m => m.IsEnabledAsync(ParentFeatureName), Times.Once);
+		CollectionAssert.AreEqual(new[] { ParentFeatureName }, m_extendedFeatureManager.EnabledCalls);
 	}
 
 	#endregion
 
+	private ServiceProvider CreateServiceProvider() =>
+		new ServiceCollection().AddSingleton<IExtendedFeatureManager>(m_extendedFeatureManager).BuildServiceProvider();
+
 	private void VerifyErrorLogging() =>
-		m_loggerMock.Verify(
-			logger => logger.Log(
-				LogLevel.Error,
-				It.IsAny<EventId>(),
-				It.Is<It.IsAnyType>((v, t) => v != null && v.ToString()!.Contains("ParentFilter could not resolve the IExtendedFeatureManager object")),
-				It.IsAny<Exception>(),
-				It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
-			Times.Once);
+		Assert.AreEqual(1, m_logger.Entries.Count(entry => entry.Level == LogLevel.Error
+			&& entry.Message?.Contains("ParentFilter could not resolve the IExtendedFeatureManager object", StringComparison.Ordinal) == true));
 }

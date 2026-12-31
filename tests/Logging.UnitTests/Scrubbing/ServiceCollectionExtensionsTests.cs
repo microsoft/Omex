@@ -1,6 +1,7 @@
 ﻿// Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT license.
 
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
@@ -17,18 +18,15 @@ namespace Microsoft.Omex.Extensions.Logging.UnitTests.Scrubbing
 		[TestMethod]
 		public void WithNoRules_ReturnsEmptyList()
 		{
-			ILoggingBuilder builder = new MockLoggingBuilder();
-
-			ILogScrubbingRule[] logScrubbingRules = GetTypeRegistrations(builder.Services);
+			ILogScrubbingRule[] logScrubbingRules = GetTypeRegistrations(_ => { });
 			Assert.IsEmpty(logScrubbingRules);
 		}
 
 		[TestMethod]
 		public void AddRegexLogScrubbingRule_RegistersLogger()
 		{
-			ILoggingBuilder builder = new MockLoggingBuilder().AddRegexLogScrubbingRule("valueToReplace", "replacementValue");
-
-			ILogScrubbingRule[] logScrubbingRules = GetTypeRegistrations(builder.Services);
+			ILogScrubbingRule[] logScrubbingRules = GetTypeRegistrations(builder =>
+				builder.AddRegexLogScrubbingRule("valueToReplace", "replacementValue"));
 			Assert.HasCount(1, logScrubbingRules);
 			Assert.IsInstanceOfType(logScrubbingRules[0], typeof(RegexLogScrubbingRule));
 		}
@@ -36,9 +34,7 @@ namespace Microsoft.Omex.Extensions.Logging.UnitTests.Scrubbing
 		[TestMethod]
 		public void AddIPv4AddressLogScrubbingRule_RegistersLogger()
 		{
-			ILoggingBuilder builder = new MockLoggingBuilder().AddIPv4AddressLogScrubbingRule();
-
-			ILogScrubbingRule[] logScrubbingRules = GetTypeRegistrations(builder.Services);
+			ILogScrubbingRule[] logScrubbingRules = GetTypeRegistrations(builder => builder.AddIPv4AddressLogScrubbingRule());
 			Assert.HasCount(1, logScrubbingRules);
 			Assert.IsInstanceOfType(logScrubbingRules[0], typeof(RegexLogScrubbingRule));
 		}
@@ -55,18 +51,14 @@ namespace Microsoft.Omex.Extensions.Logging.UnitTests.Scrubbing
 		[DataRow("0.0.0.0 100.100.100.100", "[IPv4 ADDRESS] [IPv4 ADDRESS]")]
 		public void AddIPv4AddressLogScrubbingRule_Scrubs(string input, string expected)
 		{
-			ILoggingBuilder builder = new MockLoggingBuilder().AddIPv4AddressLogScrubbingRule();
-
-			ILogScrubbingRule[] logScrubbingRules = GetTypeRegistrations(builder.Services);
+			ILogScrubbingRule[] logScrubbingRules = GetTypeRegistrations(builder => builder.AddIPv4AddressLogScrubbingRule());
 			Assert.AreEqual(expected, logScrubbingRules[0].Scrub(input));
 		}
 
 		[TestMethod]
 		public void AddIPv6AddressLogScrubbingRule_RegistersLogger()
 		{
-			ILoggingBuilder builder = new MockLoggingBuilder().AddIPv6AddressLogScrubbingRule();
-
-			ILogScrubbingRule[] logScrubbingRules = GetTypeRegistrations(builder.Services);
+			ILogScrubbingRule[] logScrubbingRules = GetTypeRegistrations(builder => builder.AddIPv6AddressLogScrubbingRule());
 			Assert.HasCount(1, logScrubbingRules);
 			Assert.IsInstanceOfType(logScrubbingRules[0], typeof(RegexLogScrubbingRule));
 		}
@@ -86,21 +78,17 @@ namespace Microsoft.Omex.Extensions.Logging.UnitTests.Scrubbing
 		[DataRow("1000:0:0:0:0:a01:100.0.0.0 input", "[IPv6 ADDRESS] input")]
 		public void AddIPv6AddressLogScrubbingRule_Scrubs(string input, string expected)
 		{
-			ILoggingBuilder builder = new MockLoggingBuilder().AddIPv6AddressLogScrubbingRule();
-
-			ILogScrubbingRule[] logScrubbingRules = GetTypeRegistrations(builder.Services);
+			ILogScrubbingRule[] logScrubbingRules = GetTypeRegistrations(builder => builder.AddIPv6AddressLogScrubbingRule());
 			Assert.AreEqual(expected, logScrubbingRules[0].Scrub(input));
 		}
 
 		[TestMethod]
 		public void AddMultipleLogScrubbingRules_RegistersLoggersInCorrectOrder()
 		{
-			ILoggingBuilder builder = new MockLoggingBuilder()
+			ILogScrubbingRule[] logScrubbingRules = GetTypeRegistrations(builder => builder
 				.AddRegexLogScrubbingRule("valueToReplace", "replacementValue")
 				.AddIPv4AddressLogScrubbingRule()
-				.AddIPv6AddressLogScrubbingRule();
-
-			ILogScrubbingRule[] logScrubbingRules = GetTypeRegistrations(builder.Services);
+				.AddIPv6AddressLogScrubbingRule());
 			Assert.HasCount(3, logScrubbingRules);
 			Assert.IsInstanceOfType(logScrubbingRules[0], typeof(RegexLogScrubbingRule));
 			Assert.AreEqual("replacementValue", logScrubbingRules[0].Scrub("valueToReplace"));
@@ -118,10 +106,7 @@ namespace Microsoft.Omex.Extensions.Logging.UnitTests.Scrubbing
 		{
 			MatchEvaluator matchEvaluator = new((match) => match.Groups[1].Value + "=REDACTED" + match.Groups[3].Value);
 
-			ILoggingBuilder builder2 = new MockLoggingBuilder()
-				.AddRegexLogScrubbingRule(Regex, matchEvaluator);
-
-			ILogScrubbingRule[] logScrubbingRules = GetTypeRegistrations(builder2.Services);
+			ILogScrubbingRule[] logScrubbingRules = GetTypeRegistrations(builder => builder.AddRegexLogScrubbingRule(Regex, matchEvaluator));
 
 			Assert.AreEqual(expected, logScrubbingRules[0].Scrub(input));
 		}
@@ -132,30 +117,21 @@ namespace Microsoft.Omex.Extensions.Logging.UnitTests.Scrubbing
 		[DataRow("/api/path?q3=v3", "/api/path?q3=v3")]
 		public void AddRegexLogScrubbingRule_Scrubs(string input, string expected)
 		{
-			ILoggingBuilder builder2 = new MockLoggingBuilder()
-				.AddRegexLogScrubbingRule(Regex, "REDACTED&");
-
-			ILogScrubbingRule[] logScrubbingRules = GetTypeRegistrations(builder2.Services);
+			ILogScrubbingRule[] logScrubbingRules = GetTypeRegistrations(builder => builder.AddRegexLogScrubbingRule(Regex, "REDACTED&"));
 
 			Assert.AreEqual(expected, logScrubbingRules[0].Scrub(input));
 		}
 
-		private static ILogScrubbingRule[] GetTypeRegistrations(IServiceCollection collection)
+		private static ILogScrubbingRule[] GetTypeRegistrations(Action<ILoggingBuilder> configure)
 		{
-			IEnumerable<ILogScrubbingRule> objects = collection
-				.BuildServiceProvider(new ServiceProviderOptions
-				{
-					ValidateOnBuild = true,
-					ValidateScopes = true
-				}).GetServices<ILogScrubbingRule>();
-
-			Assert.IsNotNull(objects);
-			return objects.ToArray();
-		}
-
-		private class MockLoggingBuilder : ILoggingBuilder
-		{
-			public IServiceCollection Services { get; } = new ServiceCollection();
+			using ServiceProvider provider = new ServiceCollection().AddLogging(configure).BuildServiceProvider(new ServiceProviderOptions
+			{
+				ValidateOnBuild = true,
+				ValidateScopes = true
+			});
+			IEnumerable<ILogScrubbingRule> rules = provider.GetServices<ILogScrubbingRule>();
+			Assert.IsNotNull(rules);
+			return rules.ToArray();
 		}
 
 		private const string Regex = "(q1|q2)=(.+?)(&|$)";
