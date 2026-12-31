@@ -8,9 +8,7 @@ using System.Fabric;
 using System.Threading.Tasks;
 using Microsoft.Omex.Extensions.Services.Remoting.Client;
 using Microsoft.ServiceFabric.Services.Remoting.V2;
-using Microsoft.ServiceFabric.Services.Remoting.V2.Client;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using Moq;
 using ServiceFabric.Mocks;
 
 namespace Services.Remoting
@@ -26,13 +24,15 @@ namespace Services.Remoting
 			ResolvedServicePartition partition = MockQueryPartitionFactory.CreateResolvedServicePartition(
 				new Uri("https://localhost"),
 				new List<ResolvedServiceEndpoint>());
-			Mock<IServiceRemotingClient> clientMock = new();
-			clientMock.SetupGet(c => c.ListenerName).Returns(listenerName);
-			clientMock.SetupGet(c => c.Endpoint).Returns(endpoint);
-			clientMock.SetupGet(c => c.ResolvedServicePartition).Returns(partition);
+			RecordingRemotingClient client = new()
+			{
+				ListenerName = listenerName,
+				Endpoint = endpoint,
+				ResolvedServicePartition = partition
+			};
 
-			ServiceRemotingClientWrapper wrapper = new(clientMock.Object);
-			Assert.AreEqual(clientMock.Object, wrapper.Client);
+			ServiceRemotingClientWrapper wrapper = new(client);
+			Assert.AreSame(client, wrapper.Client);
 			Assert.AreEqual(listenerName, wrapper.ListenerName);
 			Assert.AreEqual(endpoint, wrapper.Endpoint);
 			Assert.AreEqual(partition, wrapper.ResolvedServicePartition);
@@ -41,42 +41,44 @@ namespace Services.Remoting
 		[TestMethod]
 		public void Constructor_SendOneWay_PropagateCalls()
 		{
-			IServiceRemotingRequestMessage messsageMock = CreateMessage();
-			Mock<IServiceRemotingClient> clientMock = new();
-			ServiceRemotingClientWrapper wrapper = new(clientMock.Object);
+			IServiceRemotingRequestMessage request = CreateMessage();
+			RecordingRemotingClient client = new();
+			ServiceRemotingClientWrapper wrapper = new(client);
 
-			wrapper.SendOneWay(messsageMock);
+			wrapper.SendOneWay(request);
 
-			clientMock.Verify(c => c.SendOneWay(messsageMock), Times.Once);
+			Assert.HasCount(1, client.OneWayRequests);
+			Assert.AreSame(request, client.OneWayRequests[0]);
 		}
 
 		[TestMethod]
 		public async Task Constructor_RequestResponseAsync_PropagateCalls()
 		{
-			IServiceRemotingResponseMessage expectedResponce = new Mock<IServiceRemotingResponseMessage>().Object;
-			IServiceRemotingRequestMessage messsageMock = CreateMessage();
-			Mock<IServiceRemotingClient> clientMock = new();
-			clientMock.Setup(c => c.RequestResponseAsync(messsageMock)).Returns(Task.FromResult(expectedResponce));
+			IServiceRemotingResponseMessage expectedResponse = new TestRemotingResponseMessage();
+			IServiceRemotingRequestMessage request = CreateMessage();
+			RecordingRemotingClient client = new() { Response = expectedResponse };
 
-			ServiceRemotingClientWrapper wrapper = new(clientMock.Object);
+			ServiceRemotingClientWrapper wrapper = new(client);
 
-			IServiceRemotingResponseMessage responce = await wrapper.RequestResponseAsync(messsageMock);
+			IServiceRemotingResponseMessage response = await wrapper.RequestResponseAsync(request);
 
-			clientMock.Verify(c => c.RequestResponseAsync(messsageMock), Times.Once);
-			Assert.AreEqual(expectedResponce, responce);
+			Assert.HasCount(1, client.ResponseRequests);
+			Assert.AreSame(request, client.ResponseRequests[0]);
+			Assert.AreSame(expectedResponse, response);
 		}
 
 		[TestMethod]
 		public void Constructor_SendOneWay_ReportsException()
 		{
 			ArithmeticException exception = new();
-			IServiceRemotingRequestMessage messsageMock = CreateMessage();
-			Mock<IServiceRemotingClient> clientMock = new();
-			clientMock.Setup(c => c.SendOneWay(messsageMock)).Throws(exception);
+			IServiceRemotingRequestMessage request = CreateMessage();
+			RecordingRemotingClient client = new() { Error = exception };
 			(DiagnosticListener listener, MockObserver observer) = MockObserver.CreateListener();
-			ServiceRemotingClientWrapper wrapper = new(clientMock.Object, listener);
+			ServiceRemotingClientWrapper wrapper = new(client, listener);
 
-			Assert.ThrowsExactly<ArithmeticException>(() => wrapper.SendOneWay(messsageMock));
+			Assert.ThrowsExactly<ArithmeticException>(() => wrapper.SendOneWay(request));
+			Assert.HasCount(1, client.OneWayRequests);
+			Assert.AreSame(request, client.OneWayRequests[0]);
 			observer.AssertException(exception);
 		}
 
@@ -84,21 +86,25 @@ namespace Services.Remoting
 		public async Task Constructor_RequestResponseAsync_ReportsException()
 		{
 			ArithmeticException exception = new();
-			IServiceRemotingRequestMessage messsageMock = CreateMessage();
-			Mock<IServiceRemotingClient> clientMock = new();
-			clientMock.Setup(c => c.RequestResponseAsync(messsageMock)).Throws(exception);
+			IServiceRemotingRequestMessage request = CreateMessage();
+			RecordingRemotingClient client = new() { Error = exception };
 			(DiagnosticListener listener, MockObserver observer) = MockObserver.CreateListener();
-			ServiceRemotingClientWrapper wrapper = new(clientMock.Object, listener);
+			ServiceRemotingClientWrapper wrapper = new(client, listener);
 
-			await Assert.ThrowsExactlyAsync<ArithmeticException>(() => wrapper.RequestResponseAsync(messsageMock));
+			await Assert.ThrowsExactlyAsync<ArithmeticException>(() => wrapper.RequestResponseAsync(request));
+			Assert.HasCount(1, client.ResponseRequests);
+			Assert.AreSame(request, client.ResponseRequests[0]);
 			observer.AssertException(exception);
 		}
 
-		private IServiceRemotingRequestMessage CreateMessage()
+		private static IServiceRemotingRequestMessage CreateMessage() =>
+			new TestRemotingRequestMessage(withHeader: true);
+
+		private sealed class TestRemotingResponseMessage : IServiceRemotingResponseMessage
 		{
-			Mock<IServiceRemotingRequestMessage> messsageMock = new();
-			messsageMock.Setup(m => m.GetHeader()).Returns(new Mock<IServiceRemotingRequestMessageHeader>().Object);
-			return messsageMock.Object;
+			public IServiceRemotingResponseMessageHeader GetHeader() => throw new NotSupportedException();
+
+			public IServiceRemotingResponseMessageBody GetBody() => throw new NotSupportedException();
 		}
 	}
 }

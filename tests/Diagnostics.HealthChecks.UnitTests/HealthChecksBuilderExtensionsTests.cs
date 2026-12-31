@@ -13,10 +13,10 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Options;
 using Microsoft.Omex.Extensions.Abstractions;
+using Microsoft.Omex.Extensions.Abstractions.Accessors;
 using Microsoft.Omex.Extensions.Abstractions.UnitTests;
 using Microsoft.Omex.Extensions.Testing.Helpers;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using Moq;
 
 namespace Microsoft.Omex.Extensions.Diagnostics.HealthChecks.UnitTests
 {
@@ -84,7 +84,7 @@ namespace Microsoft.Omex.Extensions.Diagnostics.HealthChecks.UnitTests
 		private IHealthChecksBuilder GetBuilder() =>
 			new ServiceCollection()
 				.AddSingleton(new ActivitySource(nameof(HealthChecksBuilderExtensionsTests)))
-				.AddSingleton(new Mock<IAccessor<IServicePartition>>().Object)
+				.AddSingleton<IAccessor<IServicePartition>>(new Accessor<IServicePartition>())
 				.AddServiceFabricHealthChecks();
 
 		[Obsolete("The health check implementation based on AbstractHealthCheck is obsolete.")]

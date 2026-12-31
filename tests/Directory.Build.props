@@ -6,6 +6,5 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="MSTest" PrivateAssets="All" />
-    <PackageReference Include="Moq" />
   </ItemGroup>
 </Project>

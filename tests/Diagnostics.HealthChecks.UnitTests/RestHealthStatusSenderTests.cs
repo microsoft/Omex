@@ -3,15 +3,18 @@
 
 using System;
 using System.Collections.Generic;
+using System.Net;
+using System.Net.Http;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Omex.Extensions.Abstractions.ExecutionContext;
 using Microsoft.Omex.Extensions.ServiceFabricGuest.Abstractions;
 using Microsoft.ServiceFabric.Client;
+using Microsoft.ServiceFabric.Client.Http;
 using Microsoft.ServiceFabric.Common;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using Moq;
 
 namespace Microsoft.Omex.Extensions.Diagnostics.HealthChecks.UnitTests
 {
@@ -21,19 +24,19 @@ namespace Microsoft.Omex.Extensions.Diagnostics.HealthChecks.UnitTests
 		[TestMethod]
 		public async Task IntializeAsync_CreatesClientOnce()
 		{
-			SenderInfo context = GetRestHealthStatusSender();
+			using SenderInfo context = new();
 
 			await context.Sender.IntializeAsync(default);
-			context.ClientWrapperMock.Verify(w => w.GetAsync(It.IsAny<CancellationToken>()), Times.Once, "SF Client created during initialization");
+			Assert.AreEqual(1, context.ClientWrapper.GetCallCount, "SF Client created during initialization");
 
 			await context.Sender.IntializeAsync(default);
-			context.ClientWrapperMock.Verify(w => w.GetAsync(It.IsAny<CancellationToken>()), Times.Once, "SF Client should not be created on second call");
+			Assert.AreEqual(1, context.ClientWrapper.GetCallCount, "SF Client should not be created on second call");
 		}
 
 		[TestMethod]
 		public async Task SendStatusAsync_WhenNotInitialized_Throws()
 		{
-			SenderInfo context = GetRestHealthStatusSender();
+			using SenderInfo context = new();
 
 			await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
 				context.Sender.SendStatusAsync("HealthCheckName", HealthStatus.Healthy, "SomeDescription", default));
@@ -42,7 +45,7 @@ namespace Microsoft.Omex.Extensions.Diagnostics.HealthChecks.UnitTests
 		[TestMethod]
 		public async Task SendStatusAsync_WhenUnsupportedStateUsed_Trows()
 		{
-			SenderInfo context = GetRestHealthStatusSender();
+			using SenderInfo context = new();
 			HealthStatus unsupportedHealthStatus = (HealthStatus)int.MinValue;
 
 			await context.Sender.IntializeAsync(default);
@@ -60,7 +63,7 @@ namespace Microsoft.Omex.Extensions.Diagnostics.HealthChecks.UnitTests
 				("UnhealthyCheck", "UnhealthyDescription", HealthStatus.Unhealthy, HealthState.Error),
 			};
 
-			SenderInfo context = GetRestHealthStatusSender();
+			using SenderInfo context = new();
 			await context.Sender.IntializeAsync(default);
 
 			foreach ((string name, string description, HealthStatus status, _) in checks)
@@ -70,7 +73,7 @@ namespace Microsoft.Omex.Extensions.Diagnostics.HealthChecks.UnitTests
 
 			foreach ((string name, string description, _, HealthState expected) in checks)
 			{
-				Assert.IsTrue(context.ReportedState.TryGetValue(name, out HealthInformation? result));
+				Assert.IsTrue(context.Transport.ReportedState.TryGetValue(name, out NodeHealthReport? result));
 				Assert.IsNotNull(result);
 				Assert.AreEqual(name, result.Property);
 				Assert.AreEqual(description, result.Description);
@@ -78,33 +81,90 @@ namespace Microsoft.Omex.Extensions.Diagnostics.HealthChecks.UnitTests
 			}
 		}
 
-		private SenderInfo GetRestHealthStatusSender()
+		private sealed class SenderInfo : IDisposable
 		{
-			Dictionary<string, HealthInformation> reportedState = new();
+			public SenderInfo()
+			{
+				ClientWrapper = new(Transport);
+				Sender = new(ClientWrapper, new TestExecutionContext());
+			}
 
-			Mock<IServiceFabricClient> sfClient = new();
-			sfClient.Setup(_ => _.Nodes.ReportNodeHealthAsync(It.IsAny<NodeName>(),
-				It.IsAny<HealthInformation>(),
-				It.IsAny<bool?>(),
-				It.IsAny<long?>(),
-				It.IsAny<CancellationToken>()))
-				.Callback<NodeName, HealthInformation, bool?, long?, CancellationToken>((_, info, _, _, _) => reportedState[info.Property] = info);
+			public RecordingNodeHealthHandler Transport { get; } = new();
 
-			Mock<IServiceFabricClientWrapper> sfClientWrapper = new();
-			sfClientWrapper.Setup(w => w.GetAsync(It.IsAny<CancellationToken>()))
-				.Returns(Task.FromResult(sfClient.Object));
+			public CountingServiceFabricClientWrapper ClientWrapper { get; }
 
-			Mock<IExecutionContext> mockContext = new();
-			mockContext.SetupGet(c => c.NodeName).Returns("TestNodeName");
+			public RestHealthStatusSender Sender { get; }
 
-			RestHealthStatusSender sender = new(sfClientWrapper.Object, mockContext.Object);
-
-			return new SenderInfo(sender, sfClientWrapper, reportedState);
+			public void Dispose() => Transport.Dispose();
 		}
 
-		private record SenderInfo(
-			RestHealthStatusSender Sender,
-			Mock<IServiceFabricClientWrapper> ClientWrapperMock,
-			IDictionary<string, HealthInformation> ReportedState);
+		private sealed class CountingServiceFabricClientWrapper(RecordingNodeHealthHandler transport) : IServiceFabricClientWrapper
+		{
+			public int GetCallCount { get; private set; }
+
+			public Task<IServiceFabricClient> GetAsync(CancellationToken token)
+			{
+				GetCallCount++;
+
+				return new ServiceFabricClientBuilder()
+					.UseEndpoints(new Uri("http://localhost:19080"))
+					.ConfigureHttpClientSettings(new HttpClientHandler(), transport)
+					.BuildAsync(token);
+			}
+		}
+
+		private sealed class RecordingNodeHealthHandler : DelegatingHandler
+		{
+			public Dictionary<string, NodeHealthReport> ReportedState { get; } = new();
+
+			protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+			{
+				Assert.IsNotNull(request.RequestUri);
+				Assert.AreEqual(HttpMethod.Post, request.Method);
+				StringAssert.Contains(request.RequestUri.AbsolutePath, "/Nodes/TestNodeName/$/ReportHealth");
+				Assert.IsNotNull(request.Content);
+
+				using JsonDocument body = JsonDocument.Parse(await request.Content.ReadAsStringAsync(cancellationToken));
+				JsonElement report = body.RootElement;
+				string? property = report.GetProperty("Property").GetString();
+				Assert.IsNotNull(property);
+				string? description = report.GetProperty("Description").GetString();
+				HealthState state = Enum.Parse<HealthState>(report.GetProperty("HealthState").GetString()!);
+				ReportedState[property] = new(property, description, state);
+
+				return new HttpResponseMessage(HttpStatusCode.OK);
+			}
+		}
+
+		private sealed record NodeHealthReport(string Property, string? Description, HealthState HealthState);
+
+		private sealed class TestExecutionContext : IExecutionContext
+		{
+			public string NodeName => "TestNodeName";
+
+			public string BuildVersion => throw new NotSupportedException();
+
+			public string DeploymentSlice => throw new NotSupportedException();
+
+			public string EnvironmentName => throw new NotSupportedException();
+
+			public bool IsCanary => throw new NotSupportedException();
+
+			public bool IsPrivateDeployment => throw new NotSupportedException();
+
+			public string Cluster => throw new NotSupportedException();
+
+			public IPAddress ClusterIpAddress => throw new NotSupportedException();
+
+			public string MachineId => throw new NotSupportedException();
+
+			public string ApplicationName => throw new NotSupportedException();
+
+			public string RegionName => throw new NotSupportedException();
+
+			public string RegionShortName => throw new NotSupportedException();
+
+			public string ServiceName => throw new NotSupportedException();
+		}
 	}
 }

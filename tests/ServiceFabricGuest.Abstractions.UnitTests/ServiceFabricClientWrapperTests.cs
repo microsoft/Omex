@@ -2,13 +2,13 @@
 // Licensed under the MIT license.
 
 using System;
+using System.Collections.Generic;
 using System.Security.Cryptography.X509Certificates;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Options;
 using Microsoft.Omex.Extensions.Hosting.Certificates;
 using Microsoft.ServiceFabric.Client;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using Moq;
 
 namespace Microsoft.Omex.Extensions.ServiceFabricGuest.Abstractions.UnitTests
 {
@@ -23,7 +23,7 @@ namespace Microsoft.Omex.Extensions.ServiceFabricGuest.Abstractions.UnitTests
 			IOptions<ServiceFabricRestClientOptions> options = Options.Create(settings);
 
 			// Act.
-			IServiceFabricClientWrapper wrapper = new ServiceFabricClientWrapper(options, new Mock<ICertificateReader>().Object);
+			IServiceFabricClientWrapper wrapper = new ServiceFabricClientWrapper(options, new MissingCertificateReader());
 			IServiceFabricClient client = await wrapper.GetAsync(default).ConfigureAwait(false);
 
 			// Assert.
@@ -38,7 +38,7 @@ namespace Microsoft.Omex.Extensions.ServiceFabricGuest.Abstractions.UnitTests
 			IOptions<ServiceFabricRestClientOptions> options = Options.Create(settings);
 
 			// Act.
-			IServiceFabricClientWrapper wrapper = new ServiceFabricClientWrapper(options, new Mock<ICertificateReader>().Object);
+			IServiceFabricClientWrapper wrapper = new ServiceFabricClientWrapper(options, new MissingCertificateReader());
 
 			// Assert.
 			await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => wrapper.GetAsync(default));
@@ -52,10 +52,19 @@ namespace Microsoft.Omex.Extensions.ServiceFabricGuest.Abstractions.UnitTests
 			IOptions<ServiceFabricRestClientOptions> options = Options.Create(settings);
 
 			// Act.
-			IServiceFabricClientWrapper wrapper = new ServiceFabricClientWrapper(options, new Mock<ICertificateReader>().Object);
+			IServiceFabricClientWrapper wrapper = new ServiceFabricClientWrapper(options, new MissingCertificateReader());
 
 			// Assert.
 			await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => wrapper.GetAsync(default));
+		}
+
+		private sealed class MissingCertificateReader : ICertificateReader
+		{
+			public IEnumerable<X509Certificate2> GetCertificatesByCommonName(string commonName, bool refreshCache, StoreName storeName) => [];
+
+			public X509Certificate2? GetCertificateByCommonName(string commonName, bool refreshCache, StoreName storeName) => null;
+
+			public X509Certificate2? GetCertificateByThumbprint(string thumbprint, bool refreshCache, StoreName storeName) => null;
 		}
 	}
 }

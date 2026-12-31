@@ -6,6 +6,7 @@ using System.Diagnostics;
 using System.Fabric;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Hosting.Internal;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Omex.Extensions.Abstractions;
@@ -13,7 +14,6 @@ using Microsoft.Omex.Extensions.Abstractions.Accessors;
 using Microsoft.Omex.Extensions.Abstractions.ExecutionContext;
 using Microsoft.ServiceFabric.Data;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using Moq;
 
 namespace Microsoft.Omex.Extensions.Hosting.Services.UnitTests
 {
@@ -31,7 +31,7 @@ namespace Microsoft.Omex.Extensions.Hosting.Services.UnitTests
 				object? obj = new ServiceCollection()
 					.AddLogging(builder => builder.AddProvider(NullLoggerProvider.Instance))
 					.AddOmexServiceFabricDependencies<TContext>()
-					.AddSingleton(new Mock<IHostEnvironment>().Object)
+					.AddSingleton<IHostEnvironment>(new HostingEnvironment())
 					.BuildServiceProvider()
 					.GetService(typeToResolve);
 

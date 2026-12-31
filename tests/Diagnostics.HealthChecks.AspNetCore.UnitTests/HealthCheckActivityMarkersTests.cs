@@ -5,10 +5,8 @@ using System.Diagnostics;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
-using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Omex.Extensions.Diagnostics.HealthChecks.AspNetCore;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using Moq;
 
 namespace Microsoft.Omex.Extensions.Diagnostics.HealthChecks.UnitTests.Composables;
 
@@ -29,7 +27,7 @@ public class HealthCheckActivityMarkersTests
 			),
 			new List<IFilterMetadata>(),
 			new Dictionary<string, object?>(),
-			new Mock<Controller>().Object);
+			new TestController());
 
 		LivenessCheckActionFilterAttribute filterAttribute = new();
 		Activity.Current = new Activity(nameof(FilterLivenessCheckActionFilter_ReturnsOkForShortCircuit))
@@ -57,7 +55,7 @@ public class HealthCheckActivityMarkersTests
 			),
 			new List<IFilterMetadata>(),
 			new Dictionary<string, object?>(),
-			new Mock<Controller>().Object);
+			new TestController());
 
 		LivenessCheckActionFilterAttribute filterAttribute = new();
 		Activity.Current = new Activity(nameof(FilterLivenessCheckActionFilter_ReturnsContextResultForNonShortCircuit))
@@ -70,21 +68,7 @@ public class HealthCheckActivityMarkersTests
 		Activity.Current = null;
 	}
 
-	private static Mock<IMemoryCache> GetMemoryCacheMock(bool value, string repeatOnceMemoryCacheKey)
+	private sealed class TestController : Controller
 	{
-		Mock<ICacheEntry> entry = new();
-		entry.Setup(e => e.Value)
-			.Returns(value);
-
-		Mock<IMemoryCache> memoryCacheMock = new();
-		memoryCacheMock.Setup(c => c.CreateEntry(repeatOnceMemoryCacheKey))
-			.Returns(entry.Object);
-
-		object? castedValue = value;
-
-		memoryCacheMock.Setup(c => c.TryGetValue(repeatOnceMemoryCacheKey, out castedValue))
-			.Returns(true);
-
-		return memoryCacheMock;
 	}
 }

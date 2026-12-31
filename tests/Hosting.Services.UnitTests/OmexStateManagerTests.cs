@@ -5,7 +5,7 @@ using System.Fabric;
 using Microsoft.Omex.Extensions.Hosting.Services;
 using Microsoft.ServiceFabric.Data;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using Moq;
+using ServiceFabric.Mocks;
 
 namespace Microsoft.Omex.Extensions.Hosting.Services.UnitTests
 {
@@ -16,14 +16,14 @@ namespace Microsoft.Omex.Extensions.Hosting.Services.UnitTests
 		public void Constructor_InitializesPropertiesCorrectly()
 		{
 			// Arrange
-			Mock<IReliableStateManager> mockStateManager = new Mock<IReliableStateManager>();
+			IReliableStateManager reliableStateManager = new MockReliableStateManager();
 			ReplicaRole role = ReplicaRole.Primary;
 
 			// Act
-			OmexStateManager stateManager = new OmexStateManager(mockStateManager.Object, role);
+			OmexStateManager stateManager = new OmexStateManager(reliableStateManager, role);
 
 			// Assert
-			Assert.AreEqual(mockStateManager.Object, stateManager.State);
+			Assert.AreSame(reliableStateManager, stateManager.State);
 			Assert.IsTrue(stateManager.IsReadable);
 			Assert.IsTrue(stateManager.IsWritable);
 		}
@@ -32,11 +32,11 @@ namespace Microsoft.Omex.Extensions.Hosting.Services.UnitTests
 		public void OmexStateManager_ReadableState_BehavesAsExpected()
 		{
 			// Arrange
-			Mock<IReliableStateManager> mockStateManager = new Mock<IReliableStateManager>();
+			IReliableStateManager reliableStateManager = new MockReliableStateManager();
 
-			OmexStateManager primaryStateManager = new OmexStateManager(mockStateManager.Object, ReplicaRole.Primary);
-			OmexStateManager secondaryStateManager = new OmexStateManager(mockStateManager.Object, ReplicaRole.ActiveSecondary);
-			OmexStateManager idleStateManager = new OmexStateManager(mockStateManager.Object, ReplicaRole.IdleSecondary);
+			OmexStateManager primaryStateManager = new OmexStateManager(reliableStateManager, ReplicaRole.Primary);
+			OmexStateManager secondaryStateManager = new OmexStateManager(reliableStateManager, ReplicaRole.ActiveSecondary);
+			OmexStateManager idleStateManager = new OmexStateManager(reliableStateManager, ReplicaRole.IdleSecondary);
 
 			// Assert
 			Assert.IsTrue(primaryStateManager.IsReadable);
@@ -48,10 +48,10 @@ namespace Microsoft.Omex.Extensions.Hosting.Services.UnitTests
 		public void OmexStateManager_WritableState_BehavesAsExpected()
 		{
 			// Arrange
-			Mock<IReliableStateManager> mockStateManager = new Mock<IReliableStateManager>();
+			IReliableStateManager reliableStateManager = new MockReliableStateManager();
 
-			OmexStateManager primaryStateManager = new OmexStateManager(mockStateManager.Object, ReplicaRole.Primary);
-			OmexStateManager secondaryStateManager = new OmexStateManager(mockStateManager.Object, ReplicaRole.ActiveSecondary);
+			OmexStateManager primaryStateManager = new OmexStateManager(reliableStateManager, ReplicaRole.Primary);
+			OmexStateManager secondaryStateManager = new OmexStateManager(reliableStateManager, ReplicaRole.ActiveSecondary);
 
 			// Assert
 			Assert.IsTrue(primaryStateManager.IsWritable);

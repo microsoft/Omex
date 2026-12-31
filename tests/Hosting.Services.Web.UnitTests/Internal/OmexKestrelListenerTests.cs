@@ -1,6 +1,7 @@
 ﻿// Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT license.
 
+using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Hosting.Server;
@@ -8,7 +9,6 @@ using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.ServiceFabric.Services.Communication.Runtime;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using Moq;
 
 namespace Microsoft.Omex.Extensions.Hosting.Services.Web.UnitTests.Internal
 {
@@ -32,18 +32,30 @@ namespace Microsoft.Omex.Extensions.Hosting.Services.Web.UnitTests.Internal
 			listener.Abort();
 		}
 
-		private ICommunicationListener CreateListener(string publishAddress = "localhost", int port = 80, params string[] addresses)
+		private static ICommunicationListener CreateListener(string publishAddress = "localhost", int port = 80, params string[] addresses)
 		{
-			Mock<IServerAddressesFeature> addressesMock = new();
-			addressesMock.SetupGet(m => m.Addresses).Returns(addresses);
+			ServerAddressesFeature addressesFeature = new();
+			foreach (string address in addresses)
+			{
+				addressesFeature.Addresses.Add(address);
+			}
 
-			Mock<IFeatureCollection> featureMock = new();
-			featureMock.Setup(m => m.Get<IServerAddressesFeature>()).Returns(addressesMock.Object);
+			FeatureCollection features = new();
+			features.Set<IServerAddressesFeature>(addressesFeature);
 
-			Mock<IServer> serverMock = new();
-			serverMock.SetupGet(m => m.Features).Returns(featureMock.Object);
+			return new OmexKestrelListener(new TestServer(features), publishAddress, port);
+		}
 
-			return new OmexKestrelListener(serverMock.Object, publishAddress, port);
+		private sealed class TestServer(IFeatureCollection features) : IServer
+		{
+			public IFeatureCollection Features { get; } = features;
+
+			public Task StartAsync<TContext>(IHttpApplication<TContext> application, CancellationToken cancellationToken) where TContext : notnull =>
+				throw new NotSupportedException();
+
+			public Task StopAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
+
+			public void Dispose() => throw new NotSupportedException();
 		}
 	}
 }

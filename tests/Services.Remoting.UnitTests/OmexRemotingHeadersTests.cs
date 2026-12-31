@@ -9,7 +9,6 @@ using Microsoft.Omex.Extensions.Services.Remoting;
 using Microsoft.Omex.Extensions.Testing.Helpers;
 using Microsoft.ServiceFabric.Services.Remoting.V2;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using Moq;
 
 namespace Services.Remoting
 {
@@ -25,17 +24,17 @@ namespace Services.Remoting
 		[TestMethod]
 		public void OmexRemotingHeaders_AttachActivityToOutgoingRequest_HandlesNullActivityProperly()
 		{
-			Mock<IServiceRemotingRequestMessage> requestMock = new();
-			requestMock.Object.AttachActivityToOutgoingRequest(null);
+			IServiceRemotingRequestMessage request = new TestRemotingRequestMessage();
+			request.AttachActivityToOutgoingRequest(null);
 		}
 
 		[TestMethod]
 		public void OmexRemotingHeaders_StartActivityFromIncomingRequestWhenListenerDisabled_ReturnsNull()
 		{
-			Mock<IServiceRemotingRequestMessage> requestMock = new();
-			DiagnosticListener disabledListener = new("DisabledListener");
+			IServiceRemotingRequestMessage request = new TestRemotingRequestMessage();
+			using DiagnosticListener disabledListener = new("DisabledListener");
 
-			Assert.IsNull(requestMock.Object.StartActivityFromIncomingRequest(disabledListener, "SomeName"));
+			Assert.IsNull(request.StartActivityFromIncomingRequest(disabledListener, "SomeName"));
 		}
 
 		[TestMethod]
@@ -74,16 +73,14 @@ namespace Services.Remoting
 
 		private void TestActivityTransfer(Activity outgoingActivity)
 		{
-			HeaderMock header = new();
-			Mock<IServiceRemotingRequestMessage> requestMock = new();
-			requestMock.Setup(m => m.GetHeader()).Returns(header);
+			IServiceRemotingRequestMessage request = new TestRemotingRequestMessage(withHeader: true);
 
 			outgoingActivity.Start();
-			requestMock.Object.AttachActivityToOutgoingRequest(outgoingActivity);
+			request.AttachActivityToOutgoingRequest(outgoingActivity);
 			outgoingActivity.Stop();
 
 			using DiagnosticListener listener = CreateActiveListener("TestListeners");
-			Activity? incomingActivity = requestMock.Object.StartActivityFromIncomingRequest(listener, outgoingActivity.OperationName + "_Out");
+			Activity? incomingActivity = request.StartActivityFromIncomingRequest(listener, outgoingActivity.OperationName + "_Out");
 			NullableAssert.IsNotNull(incomingActivity);
 			incomingActivity.Stop();
 
@@ -105,25 +102,6 @@ namespace Services.Remoting
 			public void OnError(Exception error) { }
 
 			public void OnNext(KeyValuePair<string, object?> value) { }
-		}
-
-		public class HeaderMock : IServiceRemotingRequestMessageHeader
-		{
-			public int MethodId { get; set; }
-
-			public int InterfaceId { get; set; }
-
-			public Guid RequestId { get; set; }
-
-			public string? InvocationId { get; set; }
-
-			public string? MethodName { get; set; }
-
-			private readonly Dictionary<string, byte[]> m_headers = new();
-
-			public void AddHeader(string headerName, byte[] headerValue) => m_headers.Add(headerName, headerValue);
-
-			public bool TryGetHeaderValue(string headerName, out byte[]? headerValue) => m_headers.TryGetValue(headerName, out headerValue);
 		}
 	}
 }

@@ -10,7 +10,6 @@ using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Omex.Extensions.Abstractions.Accessors;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using Moq;
 
 namespace Microsoft.Omex.Extensions.Diagnostics.HealthChecks.UnitTests
 {
@@ -61,33 +60,33 @@ namespace Microsoft.Omex.Extensions.Diagnostics.HealthChecks.UnitTests
 		public async Task PublishAsync_ForStatefulServicePartition_ReportsReplicaHealth()
 		{
 			// Arrange.
-			SenderContext<IStatefulServicePartition> context = CreateSenderForStateful();
+			SenderContext context = CreateSenderForStateful();
 
 			// Act.
 			await InializeAndSendHealthAsync(context.Sender);
 
 			// Assert.
-			context.PartitionMock.Verify(p => p.ReportReplicaHealth(It.IsAny<HealthInformation>()));
+			Assert.IsTrue(context.ReportedState.ContainsKey("SomeCheck"));
 		}
 
 		[TestMethod]
 		public async Task PublishAsync_ForStatelessServicePartition_ReportsInstanceHealth()
 		{
 			// Arrange.
-			SenderContext<IStatelessServicePartition> context = CreateSenderForStateless();
+			SenderContext context = CreateSenderForStateless();
 
 			// Act.
 			await InializeAndSendHealthAsync(context.Sender);
 
 			// Assert.
-			context.PartitionMock.Verify(p => p.ReportInstanceHealth(It.IsAny<HealthInformation>()));
+			Assert.IsTrue(context.ReportedState.ContainsKey("SomeCheck"));
 		}
 
 		[TestMethod]
 		public async Task PublishAsync_ForUnknownPartitionType_ThrowsArgumentException()
 		{
 			// Arrange.
-			IServicePartition partition = new Mock<IServicePartition>().Object;
+			IServicePartition partition = new TestPartition();
 			ServiceContextHealthStatusSender sender = CreateSender(partition);
 
 			// Act.
@@ -157,40 +156,16 @@ namespace Microsoft.Omex.Extensions.Diagnostics.HealthChecks.UnitTests
 			yield return new object[] { CreateSenderForStateless() };
 		}
 
-		private static SenderContext<IStatefulServicePartition> CreateSenderForStateful(bool closed = false)
+		private static SenderContext CreateSenderForStateful(bool closed = false)
 		{
-			Dictionary<string, HealthInformation> reportedState = new();
-			Mock<IStatefulServicePartition> partitionMock = new();
-			partitionMock.Setup(_ => _.ReportReplicaHealth(It.IsAny<HealthInformation>()))
-				.Callback((Action<HealthInformation>)(info =>
-				{
-					if (closed)
-					{
-						throw new FabricObjectClosedException();
-					}
-
-					reportedState[info.Property] = info;
-				}));
-
-			return new SenderContext<IStatefulServicePartition>(partitionMock, reportedState);
+			RecordingStatefulPartition partition = new(closed);
+			return new(CreateSender(partition), partition.ReportedState);
 		}
 
-		private static SenderContext<IStatelessServicePartition> CreateSenderForStateless(bool closed = false)
+		private static SenderContext CreateSenderForStateless(bool closed = false)
 		{
-			Dictionary<string, HealthInformation> reportedState = new();
-			Mock<IStatelessServicePartition> partitionMock = new();
-			partitionMock.Setup(_ => _.ReportInstanceHealth(It.IsAny<HealthInformation>()))
-				.Callback<HealthInformation>(info =>
-				{
-					if (closed)
-					{
-						throw new FabricObjectClosedException();
-					}
-
-					reportedState[info.Property] = info;
-				});
-
-			return new SenderContext<IStatelessServicePartition>(partitionMock, reportedState);
+			RecordingStatelessPartition partition = new(closed);
+			return new(CreateSender(partition), partition.ReportedState);
 		}
 
 		private static ServiceContextHealthStatusSender CreateSender(IServicePartition? partition) =>
@@ -201,10 +176,57 @@ namespace Microsoft.Omex.Extensions.Diagnostics.HealthChecks.UnitTests
 			IHealthStatusSender Sender,
 			IDictionary<string, HealthInformation> ReportedState);
 
-		internal record SenderContext<TPartition>(
-			Mock<TPartition> PartitionMock,
-			IDictionary<string, HealthInformation> ReportedState)
-			: SenderContext(CreateSender(PartitionMock.Object), ReportedState)
-				where TPartition : class, IServicePartition;
+		private class TestPartition : IServicePartition
+		{
+			public ServicePartitionInformation PartitionInfo => throw new NotSupportedException();
+
+			public void ReportLoad(IEnumerable<LoadMetric> metrics) => throw new NotSupportedException();
+
+			public void ReportFault(FaultType faultType) => throw new NotSupportedException();
+
+			public void ReportMoveCost(MoveCost moveCost) => throw new NotSupportedException();
+
+			public void ReportPartitionHealth(HealthInformation healthInfo) => throw new NotSupportedException();
+
+			public void ReportPartitionHealth(HealthInformation healthInfo, HealthReportSendOptions sendOptions) => throw new NotSupportedException();
+		}
+
+		private abstract class RecordingPartition(bool closed) : TestPartition
+		{
+			public Dictionary<string, HealthInformation> ReportedState { get; } = new();
+
+			protected void Record(HealthInformation info)
+			{
+				if (closed)
+				{
+					throw new FabricObjectClosedException();
+				}
+
+				ReportedState[info.Property] = info;
+			}
+		}
+
+		private sealed class RecordingStatefulPartition(bool closed) : RecordingPartition(closed), IStatefulServicePartition
+		{
+			public PartitionAccessStatus ReadStatus => throw new NotSupportedException();
+
+			public PartitionAccessStatus WriteStatus => throw new NotSupportedException();
+
+			public FabricReplicator CreateReplicator(IStateProvider stateProvider, ReplicatorSettings replicatorSettings) =>
+				throw new NotSupportedException();
+
+			public void ReportReplicaHealth(HealthInformation healthInfo) => Record(healthInfo);
+
+			public void ReportReplicaHealth(HealthInformation healthInfo, HealthReportSendOptions sendOptions) => throw new NotSupportedException();
+		}
+
+		private sealed class RecordingStatelessPartition(bool closed) : RecordingPartition(closed), IStatelessServicePartition
+		{
+			public void ReportInstanceHealth(HealthInformation healthInfo) => Record(healthInfo);
+
+			public void ReportInstanceHealth(HealthInformation healthInfo, HealthReportSendOptions sendOptions) => throw new NotSupportedException();
+
+			public void ReportCompletion() => throw new NotSupportedException();
+		}
 	}
 }

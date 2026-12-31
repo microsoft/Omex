@@ -3,13 +3,11 @@
 
 using System;
 using System.Collections.Generic;
-using System.Linq.Expressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.ObjectPool;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using Moq;
 
 namespace Microsoft.Omex.Extensions.Diagnostics.HealthChecks.UnitTests
 {
@@ -33,13 +31,13 @@ namespace Microsoft.Omex.Extensions.Diagnostics.HealthChecks.UnitTests
 		public async Task PublishAsync_WhenSenderNotInitialized_DontCallSendMethod()
 		{
 			// Arrange
-			PublisherContext publisherContext = CreatePublisher(canInitizlize: false);
+			PublisherContext publisherContext = CreatePublisher(canInitialize: false);
 
 			// Act.
 			await publisherContext.Publisher.PublishAsync(HealthReportBuilder.EmptyHealthReport, new CancellationToken(true));
 
 			// Assert.
-			publisherContext.MockStatusSender.Verify(s_sendStatusExpression, Times.Never);
+			Assert.AreEqual(0, publisherContext.ReportedState.Count);
 		}
 
 		[TestMethod]
@@ -117,32 +115,35 @@ namespace Microsoft.Omex.Extensions.Diagnostics.HealthChecks.UnitTests
 			StringAssert.Contains(summaryInfo.Description, report.TotalDuration.ToString(), "TotalDuration from report is not included.");
 		}
 
-		private static Expression<Func<IHealthStatusSender, Task>> s_sendStatusExpression =
-			s => s.SendStatusAsync(It.IsAny<string>(), It.IsAny<HealthStatus>(), It.IsAny<string>(), It.IsAny<CancellationToken>());
-
-		private static PublisherContext CreatePublisher(bool canInitizlize = true)
+		private static PublisherContext CreatePublisher(bool canInitialize = true)
 		{
-			Dictionary<string, HealthStateInfo> reportedState = new();
-			Mock<IHealthStatusSender> mockSender = new();
-			mockSender.Setup(s => s.IntializeAsync(It.IsAny<CancellationToken>())).Returns(Task.FromResult(canInitizlize));
-			mockSender.Setup(s_sendStatusExpression)
-				.Callback((string name, HealthStatus status, string description, CancellationToken token) =>
-					reportedState[name] = new HealthStateInfo(status, description))
-				.Returns(Task.CompletedTask);
+			RecordingHealthStatusSender sender = new(canInitialize);
 
 			OmexHealthCheckPublisher publisher = new(
-				mockSender.Object,
+				sender,
 				new DefaultObjectPoolProvider());
 
-			return new(publisher, mockSender, reportedState);
+			return new(publisher, sender.ReportedState);
 		}
 
 		private record PublisherContext(
 			OmexHealthCheckPublisher Publisher,
-			Mock<IHealthStatusSender> MockStatusSender,
 			Dictionary<string, HealthStateInfo> ReportedState);
 
 		private record HealthStateInfo(HealthStatus Status, string Description);
+
+		private sealed class RecordingHealthStatusSender(bool canInitialize) : IHealthStatusSender
+		{
+			public Dictionary<string, HealthStateInfo> ReportedState { get; } = new();
+
+			public Task<bool> IntializeAsync(CancellationToken token) => Task.FromResult(canInitialize);
+
+			public Task SendStatusAsync(string checkName, HealthStatus status, string description, CancellationToken token)
+			{
+				ReportedState[checkName] = new HealthStateInfo(status, description);
+				return Task.CompletedTask;
+			}
+		}
 
 		private class HealthReportBuilder
 		{

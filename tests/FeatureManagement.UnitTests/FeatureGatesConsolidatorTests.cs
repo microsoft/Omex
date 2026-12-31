@@ -15,7 +15,6 @@ using Microsoft.Omex.Extensions.Abstractions.Activities.Processing;
 using Microsoft.Omex.Extensions.FeatureManagement;
 using Microsoft.Omex.Extensions.FeatureManagement.Constants;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using Moq;
 
 [TestClass]
 public sealed class FeatureGatesConsolidatorTests : IDisposable
@@ -23,9 +22,9 @@ public sealed class FeatureGatesConsolidatorTests : IDisposable
 	public TestContext TestContext { get; set; }
 
 	private readonly ActivitySource m_activitySource;
-	private readonly Mock<IFeatureGatesService> m_featureGatesServiceMock;
-	private readonly Mock<IHttpContextAccessor> m_httpContextAccessorMock;
-	private readonly Mock<ILogger<FeatureGatesConsolidator>> m_loggerMock;
+	private readonly TestFeatureGatesService m_featureGatesService = new();
+	private readonly HttpContextAccessor m_httpContextAccessor;
+	private readonly RecordingLogger<FeatureGatesConsolidator> m_logger = new();
 	private readonly FeatureGatesConsolidator m_consolidator;
 	private readonly HttpContext m_httpContext;
 	private readonly List<Activity> m_capturedActivities;
@@ -34,9 +33,6 @@ public sealed class FeatureGatesConsolidatorTests : IDisposable
 	public FeatureGatesConsolidatorTests()
 	{
 		m_activitySource = new(nameof(FeatureGatesConsolidatorTests));
-		m_featureGatesServiceMock = new();
-		m_httpContextAccessorMock = new();
-		m_loggerMock = new();
 		m_httpContext = new DefaultHttpContext();
 		m_capturedActivities = [];
 
@@ -48,17 +44,18 @@ public sealed class FeatureGatesConsolidatorTests : IDisposable
 		};
 		ActivitySource.AddActivityListener(m_activityListener);
 
-		m_httpContextAccessorMock.Setup(x => x.HttpContext).Returns(m_httpContext);
+		m_httpContextAccessor = new() { HttpContext = m_httpContext };
 
 		m_consolidator = new(
 			m_activitySource,
-			m_featureGatesServiceMock.Object,
-			m_httpContextAccessorMock.Object,
-			m_loggerMock.Object);
+			m_featureGatesService,
+			m_httpContextAccessor,
+			m_logger);
 	}
 
 	public void Dispose()
 	{
+		m_httpContextAccessor.HttpContext = null;
 		m_activityListener.Dispose();
 		m_activitySource.Dispose();
 	}
@@ -69,7 +66,7 @@ public sealed class FeatureGatesConsolidatorTests : IDisposable
 	public async Task GetFeatureGatesAsync_WhenHttpContextIsNull_ThrowsInvalidOperationException()
 	{
 		// ARRANGE
-		m_httpContextAccessorMock.Setup(x => x.HttpContext).Returns((HttpContext?)null);
+		m_httpContextAccessor.HttpContext = null;
 		Dictionary<string, string> filters = new() { { "test", "value" } };
 
 		// ACT
@@ -87,9 +84,8 @@ public sealed class FeatureGatesConsolidatorTests : IDisposable
 		// ARRANGE
 		Dictionary<string, string> filters = new() { { "filter1", "value1" } };
 		Dictionary<string, object> basicFeatures = new() { { "Feature1", true }, { "Feature2", false } };
-		m_featureGatesServiceMock.Setup(x => x.GetFeatureGatesAsync()).ReturnsAsync(basicFeatures);
-		m_featureGatesServiceMock.Setup(x => x.GetExperimentalFeaturesAsync(It.IsAny<IDictionary<string, string>>(), It.IsAny<CancellationToken>()))
-			.ReturnsAsync(new Dictionary<string, object>());
+		m_featureGatesService.BasicFeatures = basicFeatures;
+		m_featureGatesService.ExperimentalFeatures = new Dictionary<string, object>();
 
 		// ACT
 		IDictionary<string, object> result = await m_consolidator.GetFeatureGatesAsync(filters, cancellationToken: TestContext.CancellationTokenSource.Token);
@@ -111,9 +107,8 @@ public sealed class FeatureGatesConsolidatorTests : IDisposable
 		Dictionary<string, string> filters = new() { { "filter1", "value1" } };
 		Dictionary<string, object> basicFeatures = new() { { "Feature1", true }, { "Feature2", false } };
 		Dictionary<string, object> experimentalFeatures = new() { { "Feature2", true }, { "Feature3", "experimental" } };
-		m_featureGatesServiceMock.Setup(x => x.GetFeatureGatesAsync()).ReturnsAsync(basicFeatures);
-		m_featureGatesServiceMock.Setup(x => x.GetExperimentalFeaturesAsync(It.IsAny<IDictionary<string, string>>(), It.IsAny<CancellationToken>()))
-			.ReturnsAsync(experimentalFeatures);
+		m_featureGatesService.BasicFeatures = basicFeatures;
+		m_featureGatesService.ExperimentalFeatures = experimentalFeatures;
 
 		// ACT
 		IDictionary<string, object> result = await m_consolidator.GetFeatureGatesAsync(filters, cancellationToken: TestContext.CancellationTokenSource.Token);
@@ -137,16 +132,17 @@ public sealed class FeatureGatesConsolidatorTests : IDisposable
 		Dictionary<string, object> experimentalFeatures = new() { { "Exp1", "value1" } };
 		using CancellationTokenSource cts = new();
 
-		m_featureGatesServiceMock.Setup(x => x.GetFeatureGatesAsync()).ReturnsAsync(basicFeatures);
-		m_featureGatesServiceMock.Setup(x => x.GetExperimentalFeaturesAsync(filters, cts.Token))
-			.ReturnsAsync(experimentalFeatures);
+		m_featureGatesService.BasicFeatures = basicFeatures;
+		m_featureGatesService.ExperimentalFeatures = experimentalFeatures;
 
 		// ACT
 		IDictionary<string, object> result = await m_consolidator.GetFeatureGatesAsync(filters, cancellationToken: cts.Token);
 
 		// ASSERT
 		Assert.HasCount(2, result);
-		m_featureGatesServiceMock.Verify(x => x.GetExperimentalFeaturesAsync(filters, cts.Token), Times.Once);
+		Assert.HasCount(1, m_featureGatesService.ExperimentalCalls);
+		Assert.AreSame(filters, m_featureGatesService.ExperimentalCalls[0].Filters);
+		Assert.AreEqual(cts.Token, m_featureGatesService.ExperimentalCalls[0].CancellationToken);
 	}
 
 	[TestMethod]
@@ -160,9 +156,8 @@ public sealed class FeatureGatesConsolidatorTests : IDisposable
 		const string headerPrefix = "X-Test-";
 		const string defaultPlatform = "TestPlatform";
 
-		m_featureGatesServiceMock.Setup(x => x.GetFeatureGatesAsync()).ReturnsAsync(basicFeatures);
-		m_featureGatesServiceMock.Setup(x => x.GetExperimentalFeaturesAsync(It.IsAny<IDictionary<string, string>>(), It.IsAny<CancellationToken>()))
-			.ReturnsAsync(experimentalFeatures);
+		m_featureGatesService.BasicFeatures = basicFeatures;
+		m_featureGatesService.ExperimentalFeatures = experimentalFeatures;
 
 		// ACT
 		IDictionary<string, object> result = await m_consolidator.GetFeatureGatesAsync(filters, headerPrefix, defaultPlatform, cancellationToken: TestContext.CancellationTokenSource.Token);
@@ -187,9 +182,8 @@ public sealed class FeatureGatesConsolidatorTests : IDisposable
 		Dictionary<string, object> basicFeatures = new() { { "Feature1", true } };
 		Dictionary<string, object> experimentalFeatures = new() { { "Exp1", "value1" } };
 
-		m_featureGatesServiceMock.Setup(x => x.GetFeatureGatesAsync()).ReturnsAsync(basicFeatures);
-		m_featureGatesServiceMock.Setup(x => x.GetExperimentalFeaturesAsync(It.IsAny<IDictionary<string, string>>(), It.IsAny<CancellationToken>()))
-			.ReturnsAsync(experimentalFeatures);
+		m_featureGatesService.BasicFeatures = basicFeatures;
+		m_featureGatesService.ExperimentalFeatures = experimentalFeatures;
 
 		// ACT
 		IDictionary<string, object> result = await m_consolidator.GetFeatureGatesAsync(filters, cancellationToken: TestContext.CancellationTokenSource.Token);
@@ -217,9 +211,8 @@ public sealed class FeatureGatesConsolidatorTests : IDisposable
 			{ "Feature3", 456 },            // Override number
 		};
 
-		m_featureGatesServiceMock.Setup(x => x.GetFeatureGatesAsync()).ReturnsAsync(basicFeatures);
-		m_featureGatesServiceMock.Setup(x => x.GetExperimentalFeaturesAsync(It.IsAny<IDictionary<string, string>>(), It.IsAny<CancellationToken>()))
-			.ReturnsAsync(experimentalFeatures);
+		m_featureGatesService.BasicFeatures = basicFeatures;
+		m_featureGatesService.ExperimentalFeatures = experimentalFeatures;
 
 		// ACT
 		IDictionary<string, object> result = await m_consolidator.GetFeatureGatesAsync(filters, cancellationToken: TestContext.CancellationTokenSource.Token);
@@ -239,16 +232,16 @@ public sealed class FeatureGatesConsolidatorTests : IDisposable
 		Dictionary<string, object> basicFeatures = new() { { "Feature1", true } };
 		Dictionary<string, object> experimentalFeatures = new() { { "Exp1", "value1" } };
 
-		m_featureGatesServiceMock.Setup(x => x.GetFeatureGatesAsync()).ReturnsAsync(basicFeatures);
-		m_featureGatesServiceMock.Setup(x => x.GetExperimentalFeaturesAsync(It.IsAny<IDictionary<string, string>>(), It.IsAny<CancellationToken>()))
-			.ReturnsAsync(experimentalFeatures);
+		m_featureGatesService.BasicFeatures = basicFeatures;
+		m_featureGatesService.ExperimentalFeatures = experimentalFeatures;
 
 		// ACT
 		IDictionary<string, object> result = await m_consolidator.GetFeatureGatesAsync(filters, cancellationToken: TestContext.CancellationTokenSource.Token);
 
 		// ASSERT
 		Assert.HasCount(2, result);
-		m_featureGatesServiceMock.Verify(x => x.GetExperimentalFeaturesAsync(filters, It.IsAny<CancellationToken>()), Times.Once);
+		Assert.HasCount(1, m_featureGatesService.ExperimentalCalls);
+		Assert.AreSame(filters, m_featureGatesService.ExperimentalCalls[0].Filters);
 	}
 
 	[TestMethod]
@@ -260,9 +253,8 @@ public sealed class FeatureGatesConsolidatorTests : IDisposable
 		Dictionary<string, object> basicFeatures = new() { { "Feature1", true } };
 		Dictionary<string, object> experimentalFeatures = new() { { "Exp1", "value1" } };
 
-		m_featureGatesServiceMock.Setup(x => x.GetFeatureGatesAsync()).ReturnsAsync(basicFeatures);
-		m_featureGatesServiceMock.Setup(x => x.GetExperimentalFeaturesAsync(It.IsAny<IDictionary<string, string>>(), It.IsAny<CancellationToken>()))
-			.ReturnsAsync(experimentalFeatures);
+		m_featureGatesService.BasicFeatures = basicFeatures;
+		m_featureGatesService.ExperimentalFeatures = experimentalFeatures;
 
 		// ACT
 		IDictionary<string, object> result = await m_consolidator.GetFeatureGatesAsync(filters, cancellationToken: TestContext.CancellationTokenSource.Token);
@@ -289,9 +281,8 @@ public sealed class FeatureGatesConsolidatorTests : IDisposable
 			experimentalFeatures[$"ExpFeature{i}"] = $"value{i}";
 		}
 
-		m_featureGatesServiceMock.Setup(x => x.GetFeatureGatesAsync()).ReturnsAsync(basicFeatures);
-		m_featureGatesServiceMock.Setup(x => x.GetExperimentalFeaturesAsync(It.IsAny<IDictionary<string, string>>(), It.IsAny<CancellationToken>()))
-			.ReturnsAsync(experimentalFeatures);
+		m_featureGatesService.BasicFeatures = basicFeatures;
+		m_featureGatesService.ExperimentalFeatures = experimentalFeatures;
 
 		// ACT
 		IDictionary<string, object> result = await m_consolidator.GetFeatureGatesAsync(filters, cancellationToken: TestContext.CancellationTokenSource.Token);
@@ -303,14 +294,8 @@ public sealed class FeatureGatesConsolidatorTests : IDisposable
 	#endregion
 
 	private void VerifyLoggerCalled(LogLevel logLevel, string expectedMessage) =>
-		m_loggerMock.Verify(
-			x => x.Log(
-				logLevel,
-				It.IsAny<EventId>(),
-				It.Is<It.IsAnyType>((v, t) => v != null && v.ToString()!.Contains(expectedMessage)),
-				It.IsAny<Exception>(),
-				It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
-			Times.AtLeastOnce);
+		Assert.IsTrue(m_logger.Entries.Any(entry => entry.Level == logLevel
+			&& entry.Message?.Contains(expectedMessage, StringComparison.Ordinal) == true), $"Missing {logLevel} log containing '{expectedMessage}'.");
 
 	private void VerifyActivityMetadata(string expectedMetadata)
 	{
@@ -318,5 +303,30 @@ public sealed class FeatureGatesConsolidatorTests : IDisposable
 		Activity activity = m_capturedActivities.Last();
 		string? metadata = activity.Tags.FirstOrDefault(tag => string.Equals(tag.Key, ActivityTagKeys.Metadata, StringComparison.Ordinal)).Value;
 		Assert.AreEqual(expectedMetadata, metadata);
+	}
+
+	private sealed class TestFeatureGatesService : IFeatureGatesService
+	{
+		public IDictionary<string, object> BasicFeatures { get; set; } = new Dictionary<string, object>();
+
+		public IDictionary<string, object> ExperimentalFeatures { get; set; } = new Dictionary<string, object>();
+
+		public List<(IDictionary<string, string> Filters, CancellationToken CancellationToken)> ExperimentalCalls { get; } = [];
+
+		public Task<IDictionary<string, object>> GetFeatureGatesAsync() => Task.FromResult(BasicFeatures);
+
+		public Task<IDictionary<string, object>> GetExperimentalFeaturesAsync(IDictionary<string, string> filters, CancellationToken cancellationToken)
+		{
+			ExperimentalCalls.Add((filters, cancellationToken));
+			return Task.FromResult(ExperimentalFeatures);
+		}
+
+		public Task<FeatureGateResult> GetExperimentFeatureValueAsync(string featureGate, IDictionary<string, string> filters, CancellationToken cancellationToken) =>
+			throw new NotSupportedException();
+
+		public Task<bool> IsFeatureGateApplicableAsync(string featureGate) => throw new NotSupportedException();
+
+		public Task<bool> IsExperimentApplicableAsync(string featureGate, IDictionary<string, string> filters, CancellationToken cancellationToken) =>
+			throw new NotSupportedException();
 	}
 }

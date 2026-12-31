@@ -7,7 +7,6 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Omex.Extensions.Abstractions.ExecutionContext;
 using Microsoft.Omex.Extensions.Hosting.Services.Web.Middlewares;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using Moq;
 
 namespace Microsoft.Omex.Extensions.Hosting.Services.Web.UnitTests.Internal
 {
@@ -27,7 +26,7 @@ namespace Microsoft.Omex.Extensions.Hosting.Services.Web.UnitTests.Internal
 				.ConfigureServices((context, collection) =>
 				{
 					collection
-						.AddSingleton(new Mock<IExecutionContext>().Object)
+						.AddSingleton<IExecutionContext>(new TestExecutionContext())
 						.AddOmexMiddleware();
 				})
 				.UseDefaultServiceProvider(configure =>

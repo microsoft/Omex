@@ -9,7 +9,6 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Omex.Extensions.Diagnostics.HealthChecks.Composables;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using Moq;
 
 namespace Microsoft.Omex.Extensions.Diagnostics.HealthChecks.UnitTests.Composables;
 
@@ -32,11 +31,8 @@ public class ObservableHealthCheckTests
 		HealthStatus registeredFailureStatus,
 		HealthStatus expectedStatus)
 	{
-		Mock<IHealthCheck> healthCheckMock = new();
-		healthCheckMock.Setup(hc => hc.CheckHealthAsync(It.IsAny<HealthCheckContext>(), It.IsAny<CancellationToken>()))
-			.ReturnsAsync(new HealthCheckResult(healthStatus));
-
-		ObservableHealthCheck monitorHealthCheck = new(new(), healthCheckMock.Object, s_activitySource, s_logger);
+		IHealthCheck healthCheck = HealthCheckTestHelpers.CreateFixedHealthCheck(healthStatus);
+		ObservableHealthCheck monitorHealthCheck = new(new(), healthCheck, s_activitySource, s_logger);
 
 		CancellationTokenSource source = new();
 
@@ -53,11 +49,10 @@ public class ObservableHealthCheckTests
 		HealthCheckTestHelpers.InMemoryLogger logger = HealthCheckTestHelpers.GetLoggerInstance();
 
 		const string ExceptionMessage = "Exception message";
-		Mock<IHealthCheck> healthCheckMock = new();
-		healthCheckMock.Setup(hc => hc.CheckHealthAsync(It.IsAny<HealthCheckContext>(), It.IsAny<CancellationToken>()))
-			.ThrowsAsync(new InvalidOperationException(ExceptionMessage));
+		IHealthCheck healthCheck = new DelegateHealthCheck(_ =>
+			new ValueTask<HealthCheckResult>(Task.FromException<HealthCheckResult>(new InvalidOperationException(ExceptionMessage))));
 
-		ObservableHealthCheck monitorHealthCheck = new(new(), healthCheckMock.Object, s_activitySource, logger);
+		ObservableHealthCheck monitorHealthCheck = new(new(), healthCheck, s_activitySource, logger);
 
 		CancellationTokenSource source = new();
 		HealthCheckContext context = HealthCheckTestHelpers.GetHealthCheckContext(monitorHealthCheck);

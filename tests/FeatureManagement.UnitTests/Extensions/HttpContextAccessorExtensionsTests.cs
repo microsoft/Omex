@@ -4,11 +4,11 @@
 namespace Microsoft.Omex.Extensions.FeatureManagement.UnitTests.Extensions;
 
 using System;
+using System.Collections.Generic;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Primitives;
 using Microsoft.Omex.Extensions.FeatureManagement.Extensions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using Moq;
 
 [TestClass]
 public sealed class HttpContextAccessorExtensionsTests
@@ -21,10 +21,10 @@ public sealed class HttpContextAccessorExtensionsTests
 	public void GetParameter_WhenParameterNameIsEmptyOrWhitespace_ThrowsArgumentException(string paramName)
 	{
 		// ARRANGE
-		Mock<IHttpContextAccessor> mockAccessor = new();
+		HttpContextAccessor accessor = new() { HttpContext = null };
 
 		// ACT
-		string action() => mockAccessor.Object.GetParameter(paramName);
+		string action() => accessor.GetParameter(paramName);
 
 		// ASSERT
 		ArgumentException exception = Assert.ThrowsExactly<ArgumentException>(() => action());
@@ -36,11 +36,10 @@ public sealed class HttpContextAccessorExtensionsTests
 	{
 		// ARRANGE
 		const string paramName = "TestParam";
-		Mock<IHttpContextAccessor> mockAccessor = new();
-		mockAccessor.Setup(m => m.HttpContext).Returns((HttpContext?)null);
+		HttpContextAccessor accessor = new() { HttpContext = null };
 
 		// ACT
-		string result = mockAccessor.Object.GetParameter(paramName);
+		string result = accessor.GetParameter(paramName);
 
 		// ASSERT
 		Assert.AreEqual(string.Empty, result);
@@ -53,20 +52,12 @@ public sealed class HttpContextAccessorExtensionsTests
 		const string paramName = "TestParam";
 		StringValues expectedValues = new(["queryValue1", "queryValue2"]);
 
-		Mock<IQueryCollection> mockQuery = new();
-		mockQuery.Setup(m => m.TryGetValue(paramName, out expectedValues)).Returns(true);
-
-		Mock<HttpRequest> mockRequest = new();
-		mockRequest.Setup(m => m.Query).Returns(mockQuery.Object);
-
-		Mock<HttpContext> mockContext = new();
-		mockContext.Setup(m => m.Request).Returns(mockRequest.Object);
-
-		Mock<IHttpContextAccessor> mockAccessor = new();
-		mockAccessor.Setup(m => m.HttpContext).Returns(mockContext.Object);
+		DefaultHttpContext context = new();
+		context.Request.Query = new QueryCollection(new Dictionary<string, StringValues> { [paramName] = expectedValues });
+		HttpContextAccessor accessor = new() { HttpContext = context };
 
 		// ACT
-		string result = mockAccessor.Object.GetParameter(paramName);
+		string result = accessor.GetParameter(paramName);
 
 		// ASSERT
 		Assert.AreEqual(expectedValues.ToString(), result);
@@ -79,24 +70,12 @@ public sealed class HttpContextAccessorExtensionsTests
 		const string paramName = "TestParam";
 		StringValues expectedValues = new(["headerValue1", "headerValue2"]);
 
-		Mock<IQueryCollection> mockQuery = new();
-		mockQuery.Setup(m => m.TryGetValue(paramName, out It.Ref<StringValues>.IsAny)).Returns(false);
-
-		Mock<IHeaderDictionary> mockHeaders = new();
-		mockHeaders.Setup(m => m.TryGetValue(paramName, out expectedValues)).Returns(true);
-
-		Mock<HttpRequest> mockRequest = new();
-		mockRequest.Setup(m => m.Query).Returns(mockQuery.Object);
-		mockRequest.Setup(m => m.Headers).Returns(mockHeaders.Object);
-
-		Mock<HttpContext> mockContext = new();
-		mockContext.Setup(m => m.Request).Returns(mockRequest.Object);
-
-		Mock<IHttpContextAccessor> mockAccessor = new();
-		mockAccessor.Setup(m => m.HttpContext).Returns(mockContext.Object);
+		DefaultHttpContext context = new();
+		context.Request.Headers[paramName] = expectedValues;
+		HttpContextAccessor accessor = new() { HttpContext = context };
 
 		// ACT
-		string result = mockAccessor.Object.GetParameter(paramName);
+		string result = accessor.GetParameter(paramName);
 
 		// ASSERT
 		Assert.AreEqual(expectedValues.ToString(), result);
@@ -107,26 +86,10 @@ public sealed class HttpContextAccessorExtensionsTests
 	{
 		// ARRANGE
 		const string paramName = "TestParam";
-		StringValues emptyValues = StringValues.Empty;
-
-		Mock<IQueryCollection> mockQuery = new();
-		mockQuery.Setup(m => m.TryGetValue(paramName, out It.Ref<StringValues>.IsAny)).Returns(false);
-
-		Mock<IHeaderDictionary> mockHeaders = new();
-		mockHeaders.Setup(m => m.TryGetValue(paramName, out It.Ref<StringValues>.IsAny)).Returns(false);
-
-		Mock<HttpRequest> mockRequest = new();
-		mockRequest.Setup(m => m.Query).Returns(mockQuery.Object);
-		mockRequest.Setup(m => m.Headers).Returns(mockHeaders.Object);
-
-		Mock<HttpContext> mockContext = new();
-		mockContext.Setup(m => m.Request).Returns(mockRequest.Object);
-
-		Mock<IHttpContextAccessor> mockAccessor = new();
-		mockAccessor.Setup(m => m.HttpContext).Returns(mockContext.Object);
+		HttpContextAccessor accessor = new() { HttpContext = new DefaultHttpContext() };
 
 		// ACT
-		string result = mockAccessor.Object.GetParameter(paramName);
+		string result = accessor.GetParameter(paramName);
 
 		// ASSERT
 		Assert.AreEqual(string.Empty, result);

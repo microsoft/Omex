@@ -9,7 +9,6 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
 
 namespace Microsoft.Omex.Extensions.Diagnostics.HealthChecks.UnitTests.Composables;
 
@@ -19,7 +18,13 @@ namespace Microsoft.Omex.Extensions.Diagnostics.HealthChecks.UnitTests.Composabl
 public static class HealthCheckTestHelpers
 {
 	internal const HealthStatus RegisteredUnhealthyHealthStatus = HealthStatus.Unhealthy;
-	internal const string HealthCheckMockRegistrationName = "some-name";
+	internal const string HealthCheckRegistrationName = "some-name";
+
+	/// <summary>
+	/// Creates a health check that always returns the given status.
+	/// </summary>
+	public static IHealthCheck CreateFixedHealthCheck(HealthStatus status) =>
+		new DelegateHealthCheck(_ => new ValueTask<HealthCheckResult>(new HealthCheckResult(status)));
 
 	/// <summary>
 	/// Returns an instance of the health check context.
@@ -35,7 +40,7 @@ public static class HealthCheckTestHelpers
 		new()
 		{
 			Registration = new(
-				HealthCheckMockRegistrationName,
+				HealthCheckRegistrationName,
 				instance,
 				registeredFailedHealthStatus ?? RegisteredUnhealthyHealthStatus,
 				Array.Empty<string>())
@@ -81,13 +86,14 @@ public static class HealthCheckTestHelpers
 	}
 
 	/// <summary>
-	/// Creates a mock of the HttpClientFactory that returns a HttpClient that returns the given message.
+	/// Creates an HTTP client factory whose client returns the given message.
 	/// </summary>
 	/// <param name="message">The response message to return.</param>
 	/// <param name="numberOfFailuresBeforeOk">The number of failures before returning the response.</param>
 	/// <param name="shouldThrowException">Whether the HttpClient should throw an exception.</param>
-	/// <returns>The Http Client factory mock.</returns>
-	public static Mock<IHttpClientFactory> GetHttpClientFactoryMock(
+	/// <param name="requestMatch">The requests that should return the given response.</param>
+	/// <returns>The HTTP client factory.</returns>
+	public static IHttpClientFactory CreateHttpClientFactory(
 		HttpResponseMessage message,
 		int? numberOfFailuresBeforeOk = null,
 		bool? shouldThrowException = false,
@@ -102,13 +108,7 @@ public static class HealthCheckTestHelpers
 			};
 		messageHandler.CheckCertificateRevocationList = true;
 
-		HttpClient httpClientMock = new(messageHandler);
-
-		Mock<IHttpClientFactory> mock = new();
-		mock.Setup(f => f.CreateClient(It.IsAny<string>()))
-			.Returns(httpClientMock);
-
-		return mock;
+		return new TestHttpClientFactory(new HttpClient(messageHandler));
 	}
 
 	/// <summary>
@@ -146,6 +146,14 @@ public static class HealthCheckTestHelpers
 		Environment.SetEnvironmentVariable($"{EndpointPortEvnVariableSuffix}ServiceHttpEndpoint", "80", EnvironmentVariableTarget.Process);
 		Environment.SetEnvironmentVariable(PublishAddressEvnVariableName, "localhost", EnvironmentVariableTarget.Process);
 	}
+}
+
+internal sealed class TestHttpClientFactory(HttpClient client, string? expectedName = null) : IHttpClientFactory
+{
+	public HttpClient CreateClient(string name) =>
+		expectedName is null || string.Equals(name, expectedName, StringComparison.Ordinal)
+			? client
+			: throw new InvalidOperationException($"Unexpected HTTP client name: {name}");
 }
 
 internal class MockedHttpMessageHandler : HttpClientHandler

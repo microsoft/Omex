@@ -4,13 +4,10 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Linq.Expressions;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
-using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Omex.Extensions.Hosting.Certificates;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using Moq;
 
 namespace Microsoft.Omex.Extensions.Hosting.UnitTests
 {
@@ -28,7 +25,7 @@ namespace Microsoft.Omex.Extensions.Hosting.UnitTests
 				CreateCert(commonName, notAfter: DateTimeOffset.Now.AddDays(-1)) // expired
 			};
 
-			(ICertificateReader reader, Action<Times, string> verify) = CreateReader(
+			(ICertificateReader reader, TestCertificateStore store) = CreateReader(
 					storeName,
 					CreateCert("nontestName"),
 					expected[0],
@@ -38,16 +35,16 @@ namespace Microsoft.Omex.Extensions.Hosting.UnitTests
 				);
 
 			X509Certificate2[] actualFirstCall = reader.GetCertificatesByCommonName(commonName, storeName: storeName).ToArray();
-			CollectionAssert.AreEquivalent(expected, actualFirstCall, "Fist call to GetCertificatesByCommonName returned wrong data");
-			verify(Times.Once(), "Certificate store should be called once to get certificates");
+			CollectionAssert.AreEquivalent(expected, actualFirstCall, "First call to GetCertificatesByCommonName returned wrong data");
+			Assert.AreEqual(1, store.CallCount, "Certificate store should be called once to get certificates");
 
 			X509Certificate2[] actualSecondCall = reader.GetCertificatesByCommonName(commonName, storeName: storeName).ToArray();
-			CollectionAssert.AreEquivalent(expected, actualFirstCall, "Second call to GetCertificatesByCommonName returned wrong data");
-			verify(Times.Never(), "Certificate store should not be called when certificates taken from cache");
+			CollectionAssert.AreEquivalent(expected, actualSecondCall, "Second call to GetCertificatesByCommonName returned wrong data");
+			Assert.AreEqual(1, store.CallCount, "Certificate store should not be called when certificates are taken from cache");
 
 			X509Certificate2[] actualNoCacheCall = reader.GetCertificatesByCommonName(commonName, refreshCache: true, storeName: storeName).ToArray();
-			CollectionAssert.AreEquivalent(expected, actualFirstCall, "Call of GetCertificatesByCommonName (without cache) returned wrong data");
-			verify(Times.Once(), "Certificate store should when cache not used");
+			CollectionAssert.AreEquivalent(expected, actualNoCacheCall, "Call of GetCertificatesByCommonName (without cache) returned wrong data");
+			Assert.AreEqual(2, store.CallCount, "Certificate store should be called again when the cache is not used");
 
 			bool hasAnyCerts = reader.GetCertificatesByCommonName("missingName", storeName: storeName).Any();
 			Assert.IsFalse(hasAnyCerts, "GetCertificatesByCommonName should return empty sequence when certificate not found");
@@ -115,26 +112,24 @@ namespace Microsoft.Omex.Extensions.Hosting.UnitTests
 			StoreName storeName = StoreName.CertificateAuthority;
 			X509Certificate2 expected = CreateCert("someName");
 
-			(ICertificateReader reader, Action<Times, string> verify) = CreateReader(
+			(ICertificateReader reader, TestCertificateStore store) = CreateReader(
 					storeName,
 					CreateCert("dummyCert"),
 					expected,
 					CreateCert("anotherDummyCert")
 				);
 
-			X509Certificate2? actual = reader.GetCertificateByThumbprint(expected.Thumbprint, storeName: storeName);
-
 			X509Certificate2? actualFirstCall = reader.GetCertificateByThumbprint(expected.Thumbprint, storeName: storeName);
-			Assert.AreEqual(expected, actualFirstCall, "Fist call to GetCertificateByThumbprint returned wrong data");
-			verify(Times.Once(), "Certificate store should be called once to get certificates");
+			Assert.AreEqual(expected, actualFirstCall, "First call to GetCertificateByThumbprint returned wrong data");
+			Assert.AreEqual(1, store.CallCount, "Certificate store should be called once to get certificates");
 
 			X509Certificate2? actualSecondCall = reader.GetCertificateByThumbprint(expected.Thumbprint, storeName: storeName);
-			Assert.AreEqual(expected, actualFirstCall, "Second call to GetCertificateByThumbprint returned wrong data");
-			verify(Times.Never(), "Certificate store should not be called when certificates taken from cache");
+			Assert.AreEqual(expected, actualSecondCall, "Second call to GetCertificateByThumbprint returned wrong data");
+			Assert.AreEqual(1, store.CallCount, "Certificate store should not be called when certificates are taken from cache");
 
 			X509Certificate2? actualNoCacheCall = reader.GetCertificateByThumbprint(expected.Thumbprint, refreshCache: true, storeName: storeName);
-			Assert.AreEqual(expected, actualFirstCall, "Call of GetCertificateByThumbprint (without cache) returned wrong data");
-			verify(Times.Once(), "Certificate store should when cache not used");
+			Assert.AreEqual(expected, actualNoCacheCall, "Call of GetCertificateByThumbprint (without cache) returned wrong data");
+			Assert.AreEqual(2, store.CallCount, "Certificate store should be called again when the cache is not used");
 
 			X509Certificate2? missingCert = reader.GetCertificateByThumbprint(expected.Thumbprint + "9", storeName: storeName);
 			Assert.IsNull(missingCert, "GetCertificateByThumbprint should return null when certificate not found");
@@ -157,26 +152,25 @@ namespace Microsoft.Omex.Extensions.Hosting.UnitTests
 					notBefore.GetValueOrDefault(DateTimeOffset.Now.Date.AddYears(-1)),
 					notAfter.GetValueOrDefault(DateTimeOffset.Now.Date.AddYears(1)));
 
-		private static (ICertificateReader reader, Action<Times, string> verify) CreateReader(
+		private static (ICertificateReader reader, TestCertificateStore store) CreateReader(
 			StoreName storeName = StoreName.My,
 			params X509Certificate2[] certificates)
 		{
-			Expression<Func<ICertificateStore, IEnumerable<CertificateInformation>>> expression = store =>
-				store.GetAllCertificates(storeName, StoreLocation.LocalMachine);
+			TestCertificateStore store = new(storeName, certificates);
+			return (new CertificateReader(store), store);
+		}
 
-			Mock<ICertificateStore> storeMock = new();
+		private sealed class TestCertificateStore(StoreName expectedStoreName, X509Certificate2[] certificates) : ICertificateStore
+		{
+			public int CallCount { get; private set; }
 
-			storeMock
-				.Setup(expression)
-				.Returns(certificates.Select(cert => new CertificateInformation(cert)));
-
-			return (new CertificateReader(storeMock.Object),
-				(times, message) =>
-				{
-					storeMock.Verify(expression, times, message);
-					storeMock.Invocations.Clear();
-				}
-			);
+			public IEnumerable<CertificateInformation> GetAllCertificates(StoreName storeName, StoreLocation storeLocation)
+			{
+				Assert.AreEqual(expectedStoreName, storeName);
+				Assert.AreEqual(StoreLocation.LocalMachine, storeLocation);
+				CallCount++;
+				return certificates.Select(cert => new CertificateInformation(cert));
+			}
 		}
 	}
 }

@@ -10,7 +10,6 @@ using Microsoft.Extensions.ObjectPool;
 using Microsoft.Omex.Extensions.Abstractions.Activities;
 using Microsoft.Omex.Extensions.Activities;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using Moq;
 
 namespace Hosting.Services.UnitTests
 {
@@ -23,11 +22,11 @@ namespace Hosting.Services.UnitTests
 		public void OnStop_CallsLogActivityStop()
 		{
 			using Activity activity = new(nameof(OnStop_CallsLogActivityStop));
-			(ActivityObserver observer, _, Mock<IActivitiesEventSender> senderMock) = CreateObserver();
+			(ActivityObserver observer, _, RecordingEventSender sender) = CreateObserver();
 
 			observer.OnStop(activity, null);
 
-			senderMock.Verify(s => s.SendActivityMetric(activity), Times.Once);
+			Assert.AreSame(activity, sender.Activities.Single());
 		}
 
 		[TestMethod]
@@ -89,12 +88,19 @@ namespace Hosting.Services.UnitTests
 			Assert.AreEqual(expectedLevel, level);
 		}
 
-		private (ActivityObserver observer, TestLogger logger, Mock<IActivitiesEventSender> senderMock) CreateObserver()
+		private (ActivityObserver observer, TestLogger logger, RecordingEventSender sender) CreateObserver()
 		{
-			Mock<IActivitiesEventSender> senderMock = new();
+			RecordingEventSender sender = new();
 			TestLogger testLogger = new();
-			ActivityObserver observer = new(senderMock.Object, testLogger, m_poolProvider);
-			return (observer, testLogger, senderMock);
+			ActivityObserver observer = new(sender, testLogger, m_poolProvider);
+			return (observer, testLogger, sender);
+		}
+
+		private sealed class RecordingEventSender : IActivitiesEventSender
+		{
+			public List<Activity> Activities { get; } = [];
+
+			public void SendActivityMetric(Activity activity) => Activities.Add(activity);
 		}
 
 		private class TestLogger : ILogger<ActivityObserver>

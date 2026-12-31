@@ -1,13 +1,11 @@
 ﻿// Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT license.
 
-using System;
 using System.IO;
 using System.Net;
 using System.Text;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
-using Moq;
 
 namespace Microsoft.Omex.Extensions.Hosting.Services.Web.UnitTests
 {
@@ -32,17 +30,10 @@ namespace Microsoft.Omex.Extensions.Hosting.Services.Web.UnitTests
 		public static (HttpContext context, HttpConnectionFeature feature) CreateHttpContext()
 		{
 			HttpConnectionFeature feature = new();
-
-			FeatureCollection features = new();
-			features.Set<IHttpConnectionFeature>(feature);
-
-			Stream requestBody = new MemoryStream();
-
-			Mock<HttpContext> contextMock = new();
-			contextMock.SetupGet(c => c.Features).Returns(features);
-			contextMock.SetupGet(c => c.Request.Body).Returns(requestBody);
-
-			return (contextMock.Object, feature);
+			DefaultHttpContext context = new();
+			context.Features.Set<IHttpConnectionFeature>(feature);
+			context.Request.Body = new MemoryStream();
+			return (context, feature);
 		}
 	}
 }

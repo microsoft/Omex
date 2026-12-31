@@ -9,10 +9,8 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Omex.Extensions.Abstractions.Activities;
 using Microsoft.Omex.Extensions.Abstractions.EventSources;
-using Microsoft.Omex.Extensions.Abstractions.ExecutionContext;
 using Microsoft.Omex.Extensions.Testing.Helpers;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using Moq;
 
 namespace Microsoft.Omex.Extensions.Activities.UnitTests
 {
@@ -32,18 +30,13 @@ namespace Microsoft.Omex.Extensions.Activities.UnitTests
 			const string subType = "TestSubType";
 			const string metadata = "TestMetadata";
 
-			Mock<IExecutionContext> contextMock = new();
-			contextMock.Setup(c => c.ServiceName).Returns("TestService");
-
-			Mock<IOptions<ActivityOption>> mockOptions = new();
 			ActivityOption activityOption = new() { ActivityEventSenderEnabled = true };
-			mockOptions.Setup(m => m.Value).Returns(activityOption);
 
 			ActivityEventSender logEventSource = new(
 				ActivityEventSource.Instance,
-				contextMock.Object,
+				new ActivityTestExecutionContext(),
 				new NullLogger<ActivityEventSender>(),
-				mockOptions.Object);
+				Options.Create(activityOption));
 
 			Guid correlationId = Guid.NewGuid();
 			using Activity activity = new Activity(name).Start();
@@ -78,18 +71,13 @@ namespace Microsoft.Omex.Extensions.Activities.UnitTests
 
 			const string name = "TestName";
 
-			Mock<IExecutionContext> contextMock = new();
-			contextMock.Setup(c => c.ServiceName).Returns("TestService");
-
-			Mock<IOptions<ActivityOption>> mockOptions = new();
 			ActivityOption activityOption = new() { ActivityEventSenderEnabled = false };
-			mockOptions.Setup(m => m.Value).Returns(activityOption);
 
 			ActivityEventSender logEventSource = new(
 				ActivityEventSource.Instance,
-				contextMock.Object,
+				new ActivityTestExecutionContext(),
 				new NullLogger<ActivityEventSender>(),
-				mockOptions.Object);
+				Options.Create(activityOption));
 
 			Guid correlationId = Guid.NewGuid();
 			using Activity activity = new Activity(name).Start();

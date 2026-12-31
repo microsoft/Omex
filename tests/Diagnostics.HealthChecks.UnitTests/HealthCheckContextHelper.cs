@@ -3,7 +3,6 @@
 
 using System.Linq;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
-using Moq;
 
 namespace Microsoft.Omex.Extensions.Diagnostics.HealthChecks.UnitTests
 {
@@ -14,7 +13,7 @@ namespace Microsoft.Omex.Extensions.Diagnostics.HealthChecks.UnitTests
 			{
 				Registration = new HealthCheckRegistration(
 					"TestName",
-					new Mock<IHealthCheck>().Object,
+					Composables.HealthCheckTestHelpers.CreateFixedHealthCheck(HealthStatus.Healthy),
 					HealthStatus.Unhealthy,
 					Enumerable.Empty<string>())
 			};

@@ -2,11 +2,10 @@
 // Licensed under the MIT license.
 
 using System.Fabric;
-using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Hosting.Internal;
 using Microsoft.Omex.Extensions.Abstractions.Accessors;
 using Microsoft.Omex.Extensions.Abstractions.ExecutionContext;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using Moq;
 using ServiceFabric.Mocks;
 
 namespace Microsoft.Omex.Extensions.Hosting.Services.UnitTests
@@ -21,7 +20,7 @@ namespace Microsoft.Omex.Extensions.Hosting.Services.UnitTests
 			Accessor<ServiceContext> accessor = new();
 			((IAccessorSetter<ServiceContext>)accessor).SetValue(context);
 
-			IExecutionContext info = new ServiceFabricExecutionContext(new Mock<IHostEnvironment>().Object, accessor);
+			IExecutionContext info = new ServiceFabricExecutionContext(new HostingEnvironment(), accessor);
 
 			Assert.AreEqual(context.CodePackageActivationContext.CodePackageVersion, info.BuildVersion);
 		}
